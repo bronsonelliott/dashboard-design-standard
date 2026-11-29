@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard title</title>
+<!--
+HOW TO FILL THIS STARTER (for the AI building the page)
+1. Replace the <script type="application/json" id="figures"> block with the
+   contents of figures.json, UNCHANGED. Never type a number into the page by
+   hand: every displayed number comes from that block.
+2. Edit the static text: <title>, the h1, the question, each panel's h2 title,
+   and the three cards under the screen. Titles may state a finding, but any
+   number in a title must appear in the figures block.
+3. Declare what each slot shows with data attributes (see the panels below):
+     data-kpi="figure_id"             a headline/ratio/count figure + comparison
+     data-spark="series_id"           (same element as data-kpi) adds a small line
+     data-chart="bars" data-figure="breakdown_id"   horizontal bars
+     data-chart="line" data-figure="series_id"      line over periods
+4. Delete the sample-data label if the data is real; keep it if it is invented.
+5. Colors: only change the three --series-N values, and only for brand colors
+   the person gave you that pass the standard's contrast rules.
+-->
+<style>
+/* Palette from the standard (rules.md, "Palette (light)"). Only the three series colors may be swapped. */
+:root {
+  --canvas: #FFFFFF;
+  --surface: #F2F5F7;
+  --ink: #17242C;
+  --secondary: #344955;
+  --muted: #526370;
+  --grid: #D7E0E5;
+  --axis: #647581;
+  --series-1: #4F6978;
+  --series-2: #705F7B;
+  --series-3: #726541;
+  --highlight: #005DA6;
+  --font: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: #E9EDF0; color: var(--ink); font: 15px/1.4 var(--font); font-variant-numeric: tabular-nums; }
+body { margin: 0; padding: 16px; }
+h1, h2 { margin: 0; }
+
+/* The dashboard: at least 1280 wide at desktop sizes and 800 tall. Content that does not fit makes the page scroll, so a fit check can see it. */
+.screen { width: 100%; max-width: 1280px; min-height: 800px; margin: 0 auto; background: var(--canvas);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 1rem 1.4rem; display: flex; flex-direction: column; gap: .8rem; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; border-bottom: 1px solid var(--grid); padding-bottom: .6rem; }
+.head h1 { font-size: 1.5rem; line-height: 1.15; }
+.question, .asof { margin: 0; color: var(--secondary); font-size: .9rem; }
+.sample-label { margin: 0 0 0 auto; padding: .1rem .6rem; border: 1px solid var(--axis); color: var(--ink); font-weight: 650; font-size: .85rem; }
+
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.4rem; border-bottom: 1px solid var(--grid); padding-bottom: .6rem; }
+.kpi h2 { font-size: .85rem; font-weight: 650; color: var(--secondary); }
+.kpi .value { font-size: 1.7rem; font-weight: 700; line-height: 1.1; margin: .1rem 0; }
+.kpi .compare { font-size: .85rem; color: var(--secondary); margin: 0; }
+
+.grid { flex: 1; display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 1.4rem; }
+.panel { min-width: 0; overflow: auto; }   /* a wide chart or table scrolls inside its own panel, never the page */
+.panel h2 { font-size: 1rem; margin-bottom: .2rem; }
+.panel .sub { font-size: .8rem; color: var(--secondary); margin: 0 0 .4rem; }
+.missing { color: var(--secondary); font-style: italic; }
+
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: inherit; font-size: 12px; fill: var(--ink); }
+svg .tick { fill: var(--muted); }
+
+.foot { border-top: 1px solid var(--grid); padding-top: .4rem; font-size: .8rem; color: var(--secondary); }
+
+/* The three cards under the screen. */
+.cards { max-width: 1280px; margin: 1.6rem auto 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.2rem; }
+.card { background: var(--canvas); border: 1px solid var(--grid); border-radius: 6px; padding: 1rem 1.2rem; min-width: 0; }
+.card h2 { font-size: 1.1rem; margin-bottom: .5rem; }
+.card ul { margin: 0; padding-left: 1.2rem; font-size: .9rem; }
+.card li { margin-bottom: .4rem; }
+
+/* Narrow screens and 200% zoom: drop the fixed desktop layout and stack everything in reading order. */
+@media (max-width: 900px) {
+  .screen { width: auto; min-height: 0; }
+  .kpis, .grid, .cards { grid-template-columns: 1fr; }
+  .sample-label { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<main class="screen" aria-label="Dashboard">
+  <header class="head">
+    <h1>Dashboard title</h1>
+    <p class="question">The monitoring question this screen answers.</p>
+    <p class="asof">Data as of the latest complete period.</p>
+    <!-- Delete the next line when the data is real. -->
+    <p class="sample-label">Sample data, invented</p>
+  </header>
+
+  <section class="kpis" aria-label="Key measures">
+    <div class="kpi" data-kpi="figure_id_1"></div>
+    <div class="kpi" data-kpi="figure_id_2"></div>
+    <div class="kpi" data-kpi="figure_id_3"></div>
+    <div class="kpi" data-kpi="figure_id_4"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>A title that states the finding</h2>
+      <p class="sub">What is plotted, its unit and its period.</p>
+      <div data-chart="line" data-figure="series_figure_id"></div>
+    </section>
+    <section class="panel">
+      <h2>Another finding title</h2>
+      <p class="sub">What is plotted, its unit and its period.</p>
+      <div data-chart="bars" data-figure="breakdown_figure_id"></div>
+    </section>
+    <section class="panel">
+      <h2>A third finding title</h2>
+      <p class="sub">What is plotted, its unit and its period.</p>
+      <div data-chart="bars" data-figure="another_breakdown_id"></div>
+    </section>
+  </div>
+
+  <footer class="foot">Definitions: what each measure means, and where the comparison comes from.</footer>
+</main>
+
+<div class="cards">
+  <section class="card">
+    <h2>The brief</h2>
+    <ul>
+      <li>Audience and the decision this dashboard supports.</li>
+      <li>Dashboard type, and why that type fits the decision.</li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>How this applies the standard</h2>
+    <ul>
+      <li>One line per rule that passes, with its rule ID in parentheses.</li>
+      <li>Name any rule that is not met and why.</li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>About the data</h2>
+    <ul>
+      <li>One line per measure, as a statement, for example "Amount: treated as a total".</li>
+      <li>If any of this is wrong, reply with a plain correction and the page will be rebuilt.</li>
+    </ul>
+  </section>
+</div>
+
+<!-- Replace this block with figures.json, unchanged. -->
+<script type="application/json" id="figures">{"figures": {}}</script>
+
+<script>
+// Every chart is drawn here, in this one file, with no network requests. The helpers return SVG markup as text.
+
+/** Make a data value safe to place in the page. Use it on EVERY string that comes from the data. */
+function esc(value) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(value).replace(/[&<>"']/g, (c) => entities[c]);
+}
+
+/** A small line of a series. Add alert: true to dot the last value. */
+function sparkline(values, { width = 90, height = 18, alert = false, title = "" } = {}) {
+  const low = Math.min(...values), high = Math.max(...values), span = high - low || 1;
+  const steps = Math.max(values.length - 1, 1); // A single value still draws.
+  const x = (i) => 2 + (i * (width - 6)) / steps;
+  const y = (v) => height - 3 - ((v - low) / span) * (height - 6);
+  const points = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const last = values.length - 1;
+  const dot = alert ? `<circle cx="${x(last)}" cy="${y(values[last])}" r="2.5" fill="var(--highlight)"/>` : "";
+  return `<svg viewBox="0 0 ${width} ${height}" style="width:${width}px" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<polyline points="${points}" fill="none" stroke="var(--series-1)" stroke-width="1.2"/>${dot}</svg>`;
+}
+
+/**
+ * Horizontal bars from a breakdown figure's rows ({name, value, display}).
+ * Bars start at zero; if any value is negative, all bars share one zero line.
+ * The label printed after each bar is the figure's own display string.
+ */
+function barChart(rows, { title = "" } = {}) {
+  const rowHeight = 26, labelWidth = 110, plotWidth = 200, valueRoom = 90;
+  const low = Math.min(0, ...rows.map((r) => r.value));
+  const high = Math.max(0, ...rows.map((r) => r.value));
+  const span = high - low || 1;
+  const x = (v) => labelWidth + ((v - low) / span) * plotWidth;
+  const zero = x(0);
+  const parts = rows.map((r, i) => {
+    const y = i * rowHeight + 4;
+    const left = Math.min(zero, x(r.value));
+    const width = Math.abs(x(r.value) - zero);
+    const labelX = r.value < 0 ? left - 4 : left + width + 4;
+    const anchor = r.value < 0 ? "end" : "start";
+    return `<text x="${labelWidth - 6}" y="${y + 13}" text-anchor="end">${esc(r.name)}</text>`
+      + `<rect x="${left}" y="${y}" width="${width}" height="16" fill="var(--series-1)"/>`
+      + `<text x="${labelX}" y="${y + 13}" text-anchor="${anchor}">${esc(r.display)}</text>`;
+  }).join("");
+  const height = rows.length * rowHeight + 8;
+  return `<svg viewBox="0 0 ${labelWidth + plotWidth + valueRoom} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<line x1="${zero}" y1="0" x2="${zero}" y2="${height}" stroke="var(--ink)"/>${parts}</svg>`;
+}
+
+/** A line over periods from a series figure's points ({period_display, value, display}). Labels the first and last point. */
+function lineChart(points, { title = "" } = {}) {
+  const width = 460, height = 200, left = 14, right = 14, top = 24, bottom = 36;
+  const values = points.map((p) => p.value);
+  const low = Math.min(...values), high = Math.max(...values), span = high - low || 1;
+  const steps = Math.max(points.length - 1, 1);
+  const x = (i) => left + (i * (width - left - right)) / steps;
+  const y = (v) => top + (1 - (v - low) / span) * (height - top - bottom);
+  const path = points.map((p, i) => `${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+  const ends = [0, points.length - 1].map((i, n) => {
+    const p = points[i];
+    const anchor = n === 0 && points.length > 1 ? "start" : "end";
+    return `<circle cx="${x(i)}" cy="${y(p.value)}" r="3.5" fill="var(--highlight)"/>`
+      + `<text x="${x(i)}" y="${y(p.value) - 8}" text-anchor="${anchor}">${esc(p.display)}</text>`
+      + `<text class="tick" x="${x(i)}" y="${height - 12}" text-anchor="${anchor}">${esc(p.period_display)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<polyline points="${path}" fill="none" stroke="var(--series-1)" stroke-width="2"/>${ends}</svg>`;
+}
+
+// --- Fill every slot from the figures block ---
+const figures = JSON.parse(document.getElementById("figures").textContent).figures || {};
+
+function missing(id) {
+  return `<p class="missing">No figure named ${esc(id)} in the figures block.</p>`;
+}
+
+document.querySelectorAll("[data-kpi]").forEach((slot) => {
+  const f = figures[slot.dataset.kpi];
+  if (!f) { slot.innerHTML = missing(slot.dataset.kpi); return; }
+  const c = f.comparison || {};
+  const compare = c.status === "available"
+    ? `${esc(c.label)} ${esc(c.display)} (${esc(c.change_pct_display || c.change_display)})`
+    : esc(c.reason || "No valid comparison.");
+  const series = slot.dataset.spark && figures[slot.dataset.spark];
+  const spark = series ? sparkline(series.points.map((p) => p.value), { title: `${f.measure || f.id} by period` }) : "";
+  slot.innerHTML = `<h2>${esc(f.measure || f.id)}, ${esc(f.scope || "")}</h2>`
+    + `<p class="value">${esc(f.display)}</p><p class="compare">${compare}</p>${spark}`;
+});
+
+document.querySelectorAll("[data-chart]").forEach((slot) => {
+  const f = figures[slot.dataset.figure];
+  if (!f) { slot.innerHTML = missing(slot.dataset.figure); return; }
+  const heading = slot.closest("section") && slot.closest("section").querySelector("h2");
+  const title = heading ? heading.textContent : f.id;
+  if (slot.dataset.chart === "bars") slot.innerHTML = barChart(f.rows, { title });
+  if (slot.dataset.chart === "line") slot.innerHTML = lineChart(f.points, { title });
+});
+</script>
+</body>
+</html>
