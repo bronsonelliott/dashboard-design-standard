@@ -85,3 +85,16 @@ class LayoutCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LayoutAgainstFiguresTests(unittest.TestCase):
+    def test_layout_figure_missing_from_the_figures_fails_and_is_named(self):
+        ghost = '<div class="kpi" data-kpi="ghost"></div>'
+        layout = {"kpis": LAYOUT["kpis"] + ["ghost"], "panels": LAYOUT["panels"]}
+        line = layout_line(check_layout(page_with(MARGIN_SLOT, MARGIN_SLOT + ghost), layout))[0]
+        self.assertRegex(line, r"^FAIL.*ghost.*not in the figures")
+
+    def test_extra_kpi_slot_fails_and_is_named(self):
+        extra = '<div class="kpi" data-kpi="trend"></div>'
+        line = layout_line(check_layout(page_with(MARGIN_SLOT, MARGIN_SLOT + extra), LAYOUT))[0]
+        self.assertRegex(line, r"^FAIL.*trend.*not in the layout")

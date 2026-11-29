@@ -118,3 +118,16 @@ class OtherShapesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ColumnNameTests(unittest.TestCase):
+    def test_product_name_and_customer_segment_are_breakdowns(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "names.csv"
+            path.write_text("Product Name,Customer Segment,Order Type,Sales\n"
+                            "Alpha,SMB,Online,10\nBeta,Enterprise,Phone,20\n"
+                            "Alpha,Enterprise,Online,30\nBeta,SMB,Phone,40\n")
+            _, layout = suggest(path)
+        figures = [p["figure"] for p in layout["panels"]]
+        self.assertIn("by_product_name", figures)
+        self.assertIn("by_customer_segment", figures)

@@ -71,7 +71,10 @@ REVENUE_WORDS = {"sale", "revenue"}
 PROFIT_WORDS = {"profit"}
 MONEY_PIT_PRIORITY = ["mrr", "arr", "balance"]   # point-in-time names that lead
 ORDER_WORDS = ["order", "invoice", "transaction", "ticket"]   # for the "orders" KPI
-NEVER_BREAKDOWN_WORDS = {"status", "name", "email", "contact", "city", "customer"}
+# Columns whose name holds one of these are never a breakdown. Names of people,
+# customers and products are not listed: the 2-50 distinct-value cap below
+# already drops long lists, and "Product Name" or "Customer Segment" are good splits.
+NEVER_BREAKDOWN_WORDS = {"status", "email", "contact"}
 # Earlier in this list wins.
 BREAKDOWN_PRIORITY = ["product", "plan", "segment", "region", "channel", "category",
                       "department", "industry", "type", "country"]
@@ -205,8 +208,10 @@ def column_qualifies(profile, header, rows, column, skip):
     if name in skip or kind not in ("category", "identifier"):
         return False
     words = set(profile_data.words_in(name))
-    if words & NEVER_BREAKDOWN_WORDS or words & set(ORDER_WORDS):
+    if words & NEVER_BREAKDOWN_WORDS:
         return False
+    if kind == "identifier" and words & set(ORDER_WORDS):
+        return False  # order numbers are counted, not split by ("Order Type" is fine)
     count = distinct_values(header, rows, name)
     low, high = BREAKDOWN_COLUMN_VALUES
     if not low <= count <= high:

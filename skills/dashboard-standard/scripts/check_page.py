@@ -207,14 +207,23 @@ class SlotReader(HTMLParser):
             self.charts.append((attributes["data-chart"], attributes.get("data-figure", "")))
 
 
-def check_layout(html, layout):
-    """The page must hold exactly the slots the layout lists."""
+def check_layout(html, layout, page_figures):
+    """The page must hold exactly the slots the layout lists, and every figure
+    the layout names must be in the page's figures."""
     reader = SlotReader()
     reader.feed(html)
     problems = []
+    known = (page_figures or {}).get("figures", {})
+    layout_ids = layout.get("kpis", []) + [p["figure"] for p in layout.get("panels", [])]
+    for figure_id in layout_ids:
+        if figure_id not in known:
+            problems.append('"%s" is in the layout but not in the figures' % figure_id)
     for figure_id in layout.get("kpis", []):
         if figure_id not in reader.kpis:
             problems.append('KPI slot data-kpi="%s" is missing' % figure_id)
+    for figure_id in reader.kpis:
+        if figure_id not in layout.get("kpis", []):
+            problems.append('KPI slot data-kpi="%s" is not in the layout' % figure_id)
     wanted = {panel["figure"]: panel["chart"] for panel in layout.get("panels", [])}
     for figure_id, chart in wanted.items():
         shown = [c for c, f in reader.charts if f == figure_id]
@@ -263,7 +272,7 @@ def main(argv):
     ]
     if layout_path:
         layout = json.loads(Path(layout_path).read_text())
-        results.append(("layout", check_layout(html, layout)))
+        results.append(("layout", check_layout(html, layout, page_figures)))
     for name, (passed, reason) in results:
         print("%s %s: %s" % ("PASS" if passed else "FAIL", name, reason))
     return 0 if all(passed for _, (passed, _) in results) else 1
