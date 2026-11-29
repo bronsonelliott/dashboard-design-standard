@@ -1,0 +1,73 @@
+Region,Segment,Product,Sales,Profit,Order ID,Order Date
+West,Consumer,Gadget,110,22,ORD-0001,2023-01-10
+North,Corporate,Gizmo,120,24,ORD-0002,2023-01-31
+East,Corporate,Doohickey,130,26,ORD-0003,2023-02-10
+West,Small Business,Widget,140,28,ORD-0004,2023-02-28
+North,Small Business,Gadget,150,30,ORD-0005,2023-03-10
+East,Consumer,Gizmo,160,32,ORD-0006,2023-03-31
+West,Consumer,Doohickey,170,34,ORD-0007,2023-04-10
+North,Corporate,Widget,180,36,ORD-0008,2023-04-30
+East,Corporate,Gadget,190,38,ORD-0009,2023-05-10
+West,Small Business,Gizmo,200,40,ORD-0010,2023-05-31
+North,Small Business,Doohickey,210,42,ORD-0011,2023-06-10
+East,Consumer,Widget,220,44,ORD-0012,2023-06-30
+West,Consumer,Gadget,230,46,ORD-0013,2023-07-10
+North,Corporate,Gizmo,240,48,ORD-0014,2023-07-31
+East,Corporate,Doohickey,250,50,ORD-0015,2023-08-10
+West,Small Business,Widget,260,52,ORD-0016,2023-08-31
+North,Small Business,Gadget,270,54,ORD-0017,2023-09-10
+East,Consumer,Gizmo,280,56,ORD-0018,2023-09-30
+West,Consumer,Doohickey,290,58,ORD-0019,2023-10-10
+North,Corporate,Widget,300,60,ORD-0020,2023-10-31
+East,Corporate,Gadget,310,62,ORD-0021,2023-11-10
+West,Small Business,Gizmo,320,64,ORD-0022,2023-11-30
+North,Small Business,Doohickey,330,66,ORD-0023,2023-12-10
+East,Consumer,Widget,340,68,ORD-0024,2023-12-31
+West,Consumer,Gadget,400,80,ORD-0025,2024-01-10
+North,Corporate,Gizmo,410,82,ORD-0026,2024-01-31
+East,Corporate,Doohickey,420,84,ORD-0027,2024-02-10
+West,Small Business,Widget,430,86,ORD-0028,2024-02-29
+North,Small Business,Gadget,440,88,ORD-0029,2024-03-10
+East,Consumer,Gizmo,450,90,ORD-0030,2024-03-31
+West,Consumer,Doohickey,460,92,ORD-0031,2024-04-10
+North,Corporate,Widget,470,94,ORD-0032,2024-04-30
+East,Corporate,Gadget,480,96,ORD-0033,2024-05-10
+West,Small Business,Gizmo,490,98,ORD-0034,2024-05-31
+North,Small Business,Doohickey,500,100,ORD-0035,2024-06-10
+East,Consumer,Widget,510,102,ORD-0036,2024-06-30
+West,Consumer,Gadget,520,104,ORD-0037,2024-07-10
+North,Corporate,Gizmo,530,106,ORD-0038,2024-07-31
+East,Corporate,Doohickey,540,108,ORD-0039,2024-08-10
+West,Small Business,Widget,550,110,ORD-0040,2024-08-31
+North,Small Business,Gadget,560,112,ORD-0041,2024-09-10
+East,Consumer,Gizmo,570,114,ORD-0042,2024-09-30
+West,Consumer,Doohickey,580,116,ORD-0043,2024-10-10
+North,Corporate,Widget,590,118,ORD-0044,2024-10-31
+East,Corporate,Gadget,600,120,ORD-0045,2024-11-10
+West,Small Business,Gizmo,610,122,ORD-0046,2024-11-30
+North,Small Business,Doohickey,620,124,ORD-0047,2024-12-10
+East,Consumer,Widget,630,126,ORD-0048,2024-12-31
+West,Consumer,Gadget,690,138,ORD-0049,2025-01-10
+North,Corporate,Gizmo,700,140,ORD-0050,2025-01-31
+East,Corporate,Doohickey,710,142,ORD-0051,2025-02-10
+West,Small Business,Widget,720,144,ORD-0052,2025-02-28
+North,Small Business,Gadget,730,146,ORD-0053,2025-03-10
+East,Consumer,Gizmo,740,148,ORD-0054,2025-03-31
+West,Consumer,Doohickey,750,150,ORD-0055,2025-04-10
+North,Corporate,Widget,760,152,ORD-0056,2025-04-30
+East,Corporate,Gadget,770,154,ORD-0057,2025-05-10
+West,Small Business,Gizmo,780,156,ORD-0058,2025-05-31
+North,Small Business,Doohickey,790,158,ORD-0059,2025-06-10
+East,Consumer,Widget,800,160,ORD-0060,2025-06-30
+West,Consumer,Gadget,810,162,ORD-0061,2025-07-10
+North,Corporate,Gizmo,820,164,ORD-0062,2025-07-31
+East,Corporate,Doohickey,830,166,ORD-0063,2025-08-10
+West,Small Business,Widget,840,168,ORD-0064,2025-08-31
+North,Small Business,Gadget,850,170,ORD-0065,2025-09-10
+East,Consumer,Gizmo,860,172,ORD-0066,2025-09-30
+West,Consumer,Doohickey,870,174,ORD-0067,2025-10-10
+North,Corporate,Widget,880,176,ORD-0068,2025-10-31
+East,Corporate,Gadget,890,178,ORD-0069,2025-11-10
+West,Small Business,Gizmo,900,180,ORD-0070,2025-11-30
+North,Small Business,Doohickey,910,182,ORD-0071,2025-12-10
+East,Consumer,Widget,920,184,ORD-0072,2025-12-31

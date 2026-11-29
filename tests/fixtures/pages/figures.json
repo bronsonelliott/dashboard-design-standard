@@ -1,0 +1,141 @@
+{
+  "source": {
+    "file": "sales_profit.csv",
+    "rows": 14
+  },
+  "period": {
+    "column": "Order Date",
+    "grain": "month",
+    "headline_period": "2025-03",
+    "headline_period_display": "Mar 2025",
+    "prior_period": "2025-02",
+    "excluded_partial_period": null
+  },
+  "figures": {
+    "sales": {
+      "id": "sales",
+      "op": "headline",
+      "measure": "Sales",
+      "kind": "flow",
+      "aggregation": "sum",
+      "scope": "Mar 2025",
+      "grain": "month",
+      "period": "2025-03",
+      "period_display": "Mar 2025",
+      "value": 640,
+      "display": "$640",
+      "comparison": {
+        "status": "available",
+        "basis": "prior period",
+        "label": "vs Feb 2025",
+        "value": 400,
+        "display": "$400",
+        "change": 240,
+        "change_display": "+$240",
+        "change_pct": 0.6,
+        "change_pct_display": "+60.0%"
+      }
+    },
+    "margin": {
+      "id": "margin",
+      "op": "ratio",
+      "numerator": "Profit",
+      "denominator": "Sales",
+      "kind": "rate",
+      "aggregation": "sum of Profit divided by sum of Sales",
+      "scope": "Mar 2025",
+      "grain": "month",
+      "period": "2025-03",
+      "period_display": "Mar 2025",
+      "value": 0.164062,
+      "display": "16.4%",
+      "comparison": {
+        "status": "available",
+        "basis": "prior period",
+        "label": "vs Feb 2025",
+        "value": 0.17,
+        "display": "17.0%",
+        "change": -0.005938,
+        "change_display": "-0.6 pts",
+        "change_pct": null,
+        "change_pct_display": null
+      }
+    },
+    "by_segment": {
+      "id": "by_segment",
+      "op": "breakdown",
+      "measure": "Sales",
+      "by": "Segment",
+      "kind": "flow",
+      "aggregation": "sum",
+      "scope": "Mar 2025",
+      "grain": "month",
+      "period": "2025-03",
+      "period_display": "Mar 2025",
+      "limit": 3,
+      "total": {
+        "value": 640,
+        "display": "640"
+      },
+      "rows": [
+        {
+          "name": "Alpha",
+          "value": 300,
+          "display": "300",
+          "share": 0.46875,
+          "share_display": "46.9%"
+        },
+        {
+          "name": "Beta",
+          "value": 100,
+          "display": "100",
+          "share": 0.15625,
+          "share_display": "15.6%"
+        },
+        {
+          "name": "Gamma",
+          "value": 90,
+          "display": "90",
+          "share": 0.140625,
+          "share_display": "14.1%"
+        },
+        {
+          "name": "Other",
+          "value": 150,
+          "display": "150",
+          "share": 0.234375,
+          "share_display": "23.4%",
+          "category_count": 3
+        }
+      ]
+    },
+    "trend": {
+      "id": "trend",
+      "op": "series",
+      "measure": "Sales",
+      "kind": "flow",
+      "aggregation": "sum",
+      "grain": "month",
+      "points": [
+        {
+          "period": "2025-01",
+          "period_display": "Jan 2025",
+          "value": 350,
+          "display": "350"
+        },
+        {
+          "period": "2025-02",
+          "period_display": "Feb 2025",
+          "value": 400,
+          "display": "400"
+        },
+        {
+          "period": "2025-03",
+          "period_display": "Mar 2025",
+          "value": 640,
+          "display": "640"
+        }
+      ]
+    }
+  }
+}

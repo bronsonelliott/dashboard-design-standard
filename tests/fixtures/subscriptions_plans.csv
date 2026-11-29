@@ -1,0 +1,9 @@
+Subscription ID,Status,Plan,Billing Type,Start Date,Seats,MRR
+S-001,Active,Pro,Annual,2025-01-05,5,$120
+S-002,Active,Team,Monthly,2025-01-19,10,$240
+S-003,Active,Starter,Annual,2025-01-28,15,$360
+S-004,Cancelled,Pro,Monthly,2025-01-10,20,$480
+S-005,Active,Team,Annual,2025-02-06,25,$600
+S-006,Active,Starter,Monthly,2025-02-14,30,$720
+S-007,Active,Pro,Annual,2025-02-20,35,$840
+S-008,Cancelled,Team,Monthly,2025-02-27,40,$960

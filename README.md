@@ -65,6 +65,19 @@ The rule levels mean something:
 | **SHOULD** | A strong default with real exceptions. Breaking it needs a written reason. |
 | **GUIDANCE** | A judgment call. Use it when it helps. |
 
+
+---
+
+## Use it with your AI
+
+The `dashboard-standard` skill turns a CSV into one dashboard page built to this standard. You hand your AI the file. Every number on the page is computed in code, and the page shows which rules it followed.
+
+- **claude.ai:** download `dashboard-standard.zip` from the Releases page once it is published, or build it with `python3 make_skill_zip.py`. Upload it under Customize, then Skills. Turn on code execution and file creation.
+- **Claude Code:** copy `skills/dashboard-standard` into `~/.claude/skills/`.
+- **Codex, Gemini CLI and other Agent Skills tools:** copy it into `~/.agents/skills/`.
+
+It needs a tool that can read files and run Python. CSV files only for now.
+
 ---
 
 ## Built on Stephen Few
