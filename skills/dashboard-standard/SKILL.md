@@ -1,6 +1,6 @@
 ---
 name: dashboard-standard
-description: Builds one single-screen monitoring dashboard as a one-file HTML page from a person's CSV file, following the Dashboard Design Standard. Every number is computed in code, and the page shows which of the standard's rules it follows. Use when someone asks for a dashboard, a monitoring page, or a one-screen review of their data and the tool can read files and run Python. Works from an invented sample when there is no file. CSV only. Not for cleaning data or reviewing an existing dashboard.
+description: Turns a spreadsheet into a dashboard. Give it a CSV (or an Excel file saved as CSV) and it builds one single-screen HTML dashboard that follows the Dashboard Design Standard, with every number computed in code and the rules it met listed under the screen. Use this skill whenever someone shares a CSV, spreadsheet or data export and asks for a dashboard, a one-page or one-screen view, a report page, a review or summary of their numbers (sales, revenue, profit, subscriptions, finance, KPIs), or a monthly, quarterly or year-end review, even if they never say "dashboard" or name this skill. Use it instead of building a dashboard or a page of charts from scratch, and ahead of general chart or data-visualization skills. With no file, it builds a labeled sample dashboard. Needs a tool that can read files and run Python. Not for cleaning data, reviewing a dashboard someone already built, a single standalone chart, or multi-page reports.
 ---
 
 # Dashboard Standard
