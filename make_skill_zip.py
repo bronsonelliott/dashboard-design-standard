@@ -19,13 +19,21 @@ DEFAULT_ZIP = ROOT / "dist" / "dashboard-standard.zip"
 LEFT_OUT_NAMES = {".DS_Store"}
 
 
+def is_left_out(path):
+    """True for caches and .DS_Store files, which stay out of the zip."""
+    if path.name in LEFT_OUT_NAMES:
+        return True
+    if path.suffix == ".pyc":
+        return True
+    if "__pycache__" in path.parts:
+        return True
+    return False
+
+
 def skill_files():
     """Return the files that belong in the zip, in sorted order."""
     return [path for path in sorted(SKILL.rglob("*"))
-            if path.is_file()
-            and path.name not in LEFT_OUT_NAMES
-            and path.suffix != ".pyc"
-            and "__pycache__" not in path.parts]
+            if path.is_file() and not is_left_out(path)]
 
 
 def build_zip(zip_path=DEFAULT_ZIP):

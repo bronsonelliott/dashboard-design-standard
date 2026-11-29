@@ -23,6 +23,7 @@ Standard library only.
 import argparse
 import calendar
 import csv
+import functools
 import json
 import re
 import sys
@@ -45,10 +46,13 @@ ID_ANYWHERE_WORDS = {"zip", "postal", "postcode"}
 # Kinds a person may set with --treat.
 ALLOWED_KINDS = ["identifier", "date", "category", "text",
                  "rate", "point-in-time", "flow"]
-NUMERIC_KINDS = ("rate", "point-in-time", "flow", "unclear")
 
 DATE_FORMATS = ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%Y-%m"]
 CURRENCY_SYMBOLS = "$€£"
+
+# Daily data counts a month (or quarter, or year) as complete once its last
+# date is within this many days of the period's final day.
+DAILY_PERIOD_TOLERANCE_DAYS = 6
 
 
 # ------------------------------------------------------------- reading values
@@ -71,6 +75,7 @@ def read_table(path):
     return header, rows
 
 
+@functools.lru_cache(maxsize=None)  # a pure function of the text, and values repeat a lot
 def parse_number(text):
     """Turn '$1,234.50', '(12)', '45%' or '0.3' into a float. None if not a number."""
     cleaned = text.replace(",", "").replace(" ", "").rstrip("%")
@@ -85,6 +90,7 @@ def parse_number(text):
     return -value if negative else value
 
 
+@functools.lru_cache(maxsize=None)  # a pure function of the text, and values repeat a lot
 def parse_date(text):
     """Turn a date string into a date. None if it isn't one we recognise."""
     if re.match(r"^\d{4}-\d{2}-\d{2}[T ]", text):  # ISO date-time: keep the date part
@@ -102,8 +108,14 @@ def words_in(name):
     """Split a column name into lower-case singular words: 'Order_ID' -> ['order', 'id']."""
     spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
     words = [w for w in re.split(r"[^A-Za-z0-9]+", spaced.lower()) if w]
-    return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
-            for w in words]
+    return [singular(w) for w in words]
+
+
+def singular(word):
+    """'seats' -> 'seat'. Words like 'status', 'bonus' and 'class' are left alone."""
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
 
 
 def name_has_any(name, word_set):
@@ -131,15 +143,23 @@ def values_look_like_identifier(values):
     """Text that is unique on every row, or digit codes with leading zeros."""
     if looks_like_codes(values):
         return True
-    all_text = all(parse_number(v) is None for v in values)
+    # Cheap checks first: it must be unique on every row.
+    if len(values) < 2 or len(set(values)) != len(values):
+        return False
+    if not all(parse_number(v) is None for v in values):
+        return False
     all_dates = all(parse_date(v) is not None for v in values)  # unique dates are dates
-    return (all_text and not all_dates
-            and len(values) >= 2 and len(set(values)) == len(values))
+    return not all_dates
+
+
+def any_percent_sign(cells):
+    """True when any cell ends with a percent sign ('45%')."""
+    return any(cell.endswith("%") for cell in cells)
 
 
 def value_range_says_rate(raw_values, numbers):
     """A percent sign, or every value between 0 and 1 with some decimals."""
-    if any(v.endswith("%") for v in raw_values):
+    if any_percent_sign(raw_values):
         return True
     in_range = all(0 <= n <= 1 for n in numbers)
     has_decimals = any(n != int(n) for n in numbers)
@@ -216,14 +236,28 @@ def period_label(day, grain):
     return "%d-%02d" % (day.year, day.month)
 
 
-def last_period_is_complete(last_day, grain, headline_grain):
-    """Data that is already one row per period always has a complete last
-    period. Daily data counts a month as complete once it reaches the
-    month's final 7 days, so a quiet last day doesn't make it partial."""
-    if grain != "day" or headline_grain != "month":
+def period_end(day, grain):
+    """The last calendar day of the month, quarter or year that holds day."""
+    month = {"month": day.month, "quarter": (day.month - 1) // 3 * 3 + 3,
+             "year": 12}[grain]
+    return date(day.year, month, calendar.monthrange(day.year, month)[1])
+
+
+def last_period_is_complete(last_day, data_grain, period_grain):
+    """Is the period (at period_grain) holding the data's last date complete?
+    Data already at the period's grain: always. Daily data: yes once it is
+    within the final days of the period, so a quiet last day doesn't make it
+    partial. Monthly or quarterly data viewed at a coarser grain: yes once
+    the last row is in the period's final month (December for a year)."""
+    if data_grain == period_grain:
         return True
-    days_in_month = calendar.monthrange(last_day.year, last_day.month)[1]
-    return last_day.day >= days_in_month - 6
+    end = period_end(last_day, period_grain)
+    if data_grain == "day":
+        return (end - last_day).days <= DAILY_PERIOD_TOLERANCE_DAYS
+    last_month = last_day.month
+    if data_grain == "quarter":
+        last_month = (last_month - 1) // 3 * 3 + 3
+    return last_month == end.month
 
 
 def describe_dates(columns, rows):
@@ -302,6 +336,18 @@ def settle_unclear(columns, entity):
 
 
 # ------------------------------------------------------------------ overrides
+def find_column_name(names, wanted):
+    """The file's own spelling of a column name: an exact match first, then
+    one that differs only by case. None when there is no such column."""
+    wanted = str(wanted)
+    if wanted in names:
+        return wanted
+    for name in names:
+        if name.lower() == wanted.lower():
+            return name
+    return None
+
+
 def apply_overrides(columns, treat_args):
     """Apply each 'Column=kind' correction. Raises ValueError on a bad one."""
     for text in treat_args:
@@ -312,13 +358,12 @@ def apply_overrides(columns, treat_args):
         if kind not in ALLOWED_KINDS:
             raise ValueError('"%s" is not a kind I know. Use one of: %s.'
                              % (kind, ", ".join(ALLOWED_KINDS)))
-        matches = [c for c in columns if c["name"] == wanted.strip()]
-        if not matches:  # fall back to ignoring case
-            matches = [c for c in columns if c["name"].lower() == wanted.strip().lower()]
-        if not matches:
+        names = [c["name"] for c in columns]
+        found = find_column_name(names, wanted.strip())
+        if found is None:
             raise ValueError('--treat names a column that is not in the file: "%s".'
                              % wanted)
-        entry = matches[0]
+        entry = columns[names.index(found)]
         entry.update(kind=kind, decided_by="override", unclear=False,
                      note="Set by your correction.")
 
@@ -348,6 +393,11 @@ def find_comparisons(columns, date_info):
 # ---------------------------------------------------------------- the profile
 def build_profile(path, treat_args):
     header, rows = read_table(path)
+    return profile_rows(header, rows, treat_args)
+
+
+def profile_rows(header, rows, treat_args):
+    """The profile of a table that has already been read."""
     columns = [read_column(name, [row[i] for row in rows])
                for i, name in enumerate(header)]
 

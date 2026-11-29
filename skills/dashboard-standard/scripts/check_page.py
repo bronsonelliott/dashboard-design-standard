@@ -10,8 +10,8 @@ if every check passes. The checks:
   1. Single file: no external src/href/url(), no fetch(, XMLHttpRequest or import().
   2. The figures block embedded in the page equals figures.json.
   3. Every number in the page's visible text appears in the figures block.
-     Rule IDs (MEA-01) are ignored. A period label like "Dec 2024" passes
-     because its numbers are in the figures block.
+     Rule IDs (MEA-01) are ignored. Dates get no exemption: a period label
+     like "Dec 2024" passes only because "2024" is in the figures block.
   4. The three cards are there, in order: The brief, How this applies the
      standard, About the data.
   5. Every rule ID shown on the page exists in references/rules.md.
@@ -30,10 +30,14 @@ from pathlib import Path
 RULES_FILE = Path(__file__).resolve().parent.parent / "references" / "rules.md"
 CARD_HEADINGS = ["The brief", "How this applies the standard", "About the data"]
 
-RULE_ID = re.compile(r"\b[A-Z]{2,5}-\d{2}\b")  # MEA-01, TYPF-04
+RULE_ID_TEXT = r"\b[A-Z]{2,5}-\d{2}\b"  # MEA-01, TYPF-04
+RULE_ID = re.compile(RULE_ID_TEXT)
 # A number as a person reads it: optional sign and $, digits with commas and
 # decimals, optional % K M B. Not when glued to a letter first ("Q4").
-NUMBER = re.compile(r"(?<![A-Za-z0-9.])[+\-−–]?\$?\d[\d,]*(?:\.\d+)?[%KMB]?")
+NUMBER_TEXT = r"(?<![A-Za-z0-9.])[+\-−–]?\$?\d[\d,]*(?:\.\d+)?[%KMB]?"
+# Searching for "a rule ID, or else a number" lets a rule ID use up its own
+# digits, so the "01" in "MEA-01" is never read as a number.
+NUMBER = re.compile("(?:%s)|(?P<number>%s)" % (RULE_ID_TEXT, NUMBER_TEXT))
 FIGURES_BLOCK = re.compile(r'<script[^>]*\bid=["\']figures["\'][^>]*>(.*?)</script>', re.S | re.I)
 
 
@@ -70,7 +74,8 @@ def normalize(token):
 
 
 def numbers_in(text):
-    return [normalize(t) for t in NUMBER.findall(RULE_ID.sub(" ", text))]
+    found = [match.group("number") for match in NUMBER.finditer(text)]
+    return [normalize(token) for token in found if token]
 
 
 def figure_tokens(node):
@@ -117,25 +122,33 @@ def check_single_file(html):
     return True, "one file, no external loads or network calls"
 
 
-def check_figures_block(html, file_figures):
+def read_figures_block(html):
+    """Return (page_figures, problem). problem is None when the block read fine,
+    otherwise a plain reason and page_figures is None."""
     match = FIGURES_BLOCK.search(html)
     if not match:
-        return False, 'no <script type="application/json" id="figures"> block found', None
+        return None, 'no <script type="application/json" id="figures"> block found'
     # Raw "<" inside the block could end it early (a value such as "</script>").
     # compute_figures.py writes "<" as <, so a pasted-in, unchanged copy never has one.
     if "<" in match.group(1):
-        return False, 'the figures block holds a raw "<"; paste figures.json exactly as compute_figures.py wrote it', None
+        return None, 'the figures block holds a raw "<"; paste figures.json exactly as compute_figures.py wrote it'
     try:
-        page_figures = json.loads(match.group(1))
+        return json.loads(match.group(1)), None
     except ValueError:
-        return False, "the figures block is not valid JSON", None
+        return None, "the figures block is not valid JSON"
+
+
+def check_figures_block(page_figures, problem, file_figures):
+    if problem:
+        return False, problem
     if page_figures != file_figures:
-        return False, "the embedded figures differ from figures.json: " + first_difference(page_figures, file_figures), page_figures
-    return True, "the embedded figures equal figures.json", page_figures
+        return False, "the embedded figures differ from figures.json: " + first_difference(page_figures, file_figures)
+    return True, "the embedded figures equal figures.json"
 
 
-def check_numbers(text, page_figures):
-    allowed = figure_tokens(page_figures)
+def check_numbers(text, page_figures, file_figures):
+    # With no usable block, compare against the figures file so the scan still runs.
+    allowed = figure_tokens(page_figures if page_figures is not None else file_figures)
     unknown = []
     for number in numbers_in(text):
         if number not in allowed and number not in unknown:
@@ -175,8 +188,7 @@ def check_sample_label(text, needed):
 
 
 def is_sample(figures, flag):
-    source = figures.get("source")
-    return flag or figures.get("sample") is True or (isinstance(source, dict) and source.get("sample") is True)
+    return flag or figures.get("sample") is True
 
 
 def main(argv):
@@ -189,12 +201,11 @@ def main(argv):
     file_figures = json.loads(Path(args[1]).read_text())
     text = visible_text(html)
 
-    figures_ok, figures_reason, page_figures = check_figures_block(html, file_figures)
+    page_figures, problem = read_figures_block(html)
     results = [
         ("single file", check_single_file(html)),
-        ("figures block", (figures_ok, figures_reason)),
-        # With no usable block, compare against the figures file so the scan still runs.
-        ("numbers", check_numbers(text, page_figures if page_figures is not None else file_figures)),
+        ("figures block", check_figures_block(page_figures, problem, file_figures)),
+        ("numbers", check_numbers(text, page_figures, file_figures)),
         ("cards", check_cards(text)),
         ("rule IDs", check_rule_ids(text)),
         ("sample label", check_sample_label(text, is_sample(file_figures, "--sample" in argv))),

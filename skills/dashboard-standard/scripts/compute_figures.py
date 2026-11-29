@@ -69,28 +69,17 @@ Standard library only.
 """
 
 import argparse
-import calendar
 import csv
 import json
 import os
 import re
 import sys
-from datetime import date
 
 import profile_data  # lives next to this script
 
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-OPERATIONS = ["headline", "count_rows", "count_distinct", "ratio",
-              "breakdown", "series"]
-ALLOWED_KEYS = {
-    "headline": {"id", "op", "grain", "measure", "aggregate", "period", "weight", "plan", "unit"},
-    "count_rows": {"id", "op", "grain"},
-    "count_distinct": {"id", "op", "grain", "column"},
-    "ratio": {"id", "op", "grain", "numerator", "denominator"},
-    "breakdown": {"id", "op", "grain", "measure", "by", "limit", "aggregate", "weight", "unit"},
-    "series": {"id", "op", "grain", "measure", "aggregate", "weight", "unit"},
-}
+COMMON_KEYS = {"id", "op", "grain"}  # every figure may carry these
 GRAIN_SIZE = {"month": 1, "quarter": 2, "year": 3}  # bigger = coarser
 NO_COMPARISON = "no valid comparison"
 
@@ -171,25 +160,20 @@ class View:
         self.prior = prior
 
 
-def period_end(day, grain):
-    """The last calendar day of the month, quarter or year that holds day."""
-    month = {"month": day.month, "quarter": (day.month - 1) // 3 * 3 + 3,
-             "year": 12}[grain]
-    return date(day.year, month, calendar.monthrange(day.year, month)[1])
-
-
 class Table:
     """The CSV plus what the profile says about it."""
 
     def __init__(self, path, treat_args):
-        self.profile = profile_data.build_profile(path, treat_args)
-        self.header, self.rows = profile_data.read_table(path)
+        self.header, self.rows = profile_data.read_table(path)  # the file is read once
+        self.profile = profile_data.profile_rows(self.header, self.rows, treat_args)
         self.kinds = {c["name"]: c["kind"] for c in self.profile["columns"]}
         self.date = self.profile["date"]
         self.entity = self.profile["entity"]
         self.days = self.find_days()
         self.active_rows = self.find_active_rows()
         self.number_cache = {}
+        self.currency_cache = {}
+        self.period_rows_cache = {}
         self.views = {}
         self.base_view = self.make_view(None)
 
@@ -231,7 +215,11 @@ class Table:
             labels = [profile_data.period_label(d, grain) if d else None
                       for d in self.days]
             periods = sorted({p for p in labels if p})
-            complete = periods if self.last_period_is_complete(grain) else periods[:-1]
+            last_day = max(d for d in self.days if d)
+            if profile_data.last_period_is_complete(last_day, self.date["grain"], grain):
+                complete = periods
+            else:
+                complete = periods[:-1]
             latest = complete[-1] if complete else None
             prior = complete[-2] if len(complete) >= 2 else None
         if latest is None:
@@ -239,25 +227,12 @@ class Table:
                              "complete period to use as the headline." % grain)
         return View(grain, labels, periods, latest, prior)
 
-    def last_period_is_complete(self, grain):
-        """Is the period holding the data's last date complete at this grain?
-        Daily data: yes once it reaches the final 7 days (same tolerance as
-        months). Data that is already one row per period: yes once the last row
-        is in the final month of the coarser period (December for a year)."""
-        last_day = max(d for d in self.days if d)
-        if self.date["grain"] == "day":
-            return (period_end(last_day, grain) - last_day).days <= 6
-        last_month = last_day.month
-        if self.date["grain"] == "quarter":
-            last_month = (last_month - 1) // 3 * 3 + 3
-        return last_month == period_end(last_day, grain).month
-
     def find_active_rows(self):
         """Row numbers whose Status says active, or None if there is no such column."""
         for index, name in enumerate(self.header):
             if self.kinds[name] != "category":
                 continue
-            if "status" not in name.lower():  # (words_in would turn it into "statu")
+            if not profile_data.name_has_any(name, {"status"}):
                 continue
             active = [i for i, row in enumerate(self.rows)
                       if row[index].lower() == "active"]
@@ -268,12 +243,10 @@ class Table:
     # -- columns
     def column(self, name):
         """The file's exact column name for a spec name, or a plain error."""
-        if name in self.header:
-            return name
-        for candidate in self.header:
-            if candidate.lower() == str(name).lower():
-                return candidate
-        raise ValueError('The spec names a column that is not in the file: "%s".' % name)
+        found = profile_data.find_column_name(self.header, name)
+        if found is None:
+            raise ValueError('The spec names a column that is not in the file: "%s".' % name)
+        return found
 
     def numeric_column(self, name):
         """The measure's kind, after checking it is a number."""
@@ -290,7 +263,7 @@ class Table:
             index = self.header.index(name)
             raw = [row[index] for row in self.rows]
             values = [profile_data.parse_number(cell) if cell else None for cell in raw]
-            if self.kinds[name] == "rate" and any(cell.endswith("%") for cell in raw):
+            if self.kinds[name] == "rate" and profile_data.any_percent_sign(raw):
                 values = [v / 100 if v is not None else None for v in values]
             self.number_cache[name] = values
         return self.number_cache[name]
@@ -300,6 +273,11 @@ class Table:
         return [row[index] for row in self.rows]
 
     def currency_symbol(self, name):
+        if name not in self.currency_cache:
+            self.currency_cache[name] = self.find_currency_symbol(name)
+        return self.currency_cache[name]
+
+    def find_currency_symbol(self, name):
         for cell in self.text_values(name):
             for symbol in profile_data.CURRENCY_SYMBOLS:
                 if symbol in cell:
@@ -321,8 +299,20 @@ class Table:
             return self.active_rows
         return list(range(len(self.rows)))
 
+    def rows_by_period(self, kind, view):
+        """{period: [row numbers]} for the rows that count. Built once for each
+        view and eligible-row set, so a series does not rescan every row."""
+        active_only = kind == "point-in-time" and self.active_rows is not None
+        key = (view.grain, active_only)
+        if key not in self.period_rows_cache:
+            groups = {}
+            for i in self.eligible_rows(kind):
+                groups.setdefault(view.period_of_row[i], []).append(i)
+            self.period_rows_cache[key] = groups
+        return self.period_rows_cache[key]
+
     def rows_in_period(self, kind, period, view):
-        rows = [i for i in self.eligible_rows(kind) if view.period_of_row[i] == period]
+        rows = self.rows_by_period(kind, view).get(period, [])
         if kind == "point-in-time" and view is not self.base_view and rows:
             # A year (or quarter) of point-in-time values is its last sub-period.
             last = max(self.base_view.period_of_row[i] for i in rows)
@@ -333,6 +323,9 @@ class Table:
 # ------------------------------------------------------------------- scope
 def make_scope(table, kind, view, whole_file=False):
     """Which rows a figure covers, and which rows it is compared with."""
+    scope = {"rows": [], "period": None, "prior_rows": None, "grain": None,
+             "prior_period": None, "text": "", "no_prior_reason": ""}
+
     if not table.uses_periods(kind):
         rows = table.eligible_rows(kind)
         if table.days is None:
@@ -344,23 +337,23 @@ def make_scope(table, kind, view, whole_file=False):
             text = "current snapshot"
         if kind == "point-in-time" and table.active_rows is not None:
             text += ", active rows only (%d of %d)" % (len(rows), len(table.rows))
-        return {"rows": rows, "period": None, "prior_rows": None, "grain": None,
-                "prior_period": None, "text": text, "no_prior_reason": why}
+        scope.update(rows=rows, text=text, no_prior_reason=why)
+        return scope
 
+    scope["grain"] = view.grain
     if whole_file:
         wanted = set(view.complete_periods)
         rows = [i for i in table.eligible_rows(kind) if view.period_of_row[i] in wanted]
-        return {"rows": rows, "period": None, "prior_rows": None, "prior_period": None,
-                "grain": view.grain,
-                "text": "all complete periods",
-                "no_prior_reason": "The figure covers all periods together, so there is no prior period"}
+        scope.update(rows=rows, text="all complete periods",
+                     no_prior_reason="The figure covers all periods together, "
+                                     "so there is no prior period")
+        return scope
 
     latest, prior = view.latest, view.prior
-    scope = {"rows": table.rows_in_period(kind, latest, view), "period": latest,
-             "grain": view.grain, "prior_rows": None, "prior_period": prior,
-             "text": period_display(latest),
-             "no_prior_reason": ("The data holds only one complete period, so there "
-                                 "is no prior period")}
+    scope.update(rows=table.rows_in_period(kind, latest, view), period=latest,
+                 prior_period=prior, text=period_display(latest),
+                 no_prior_reason=("The data holds only one complete period, so there "
+                                  "is no prior period"))
     if prior:
         scope["prior_rows"] = table.rows_in_period(kind, prior, view)
     return scope
@@ -479,12 +472,38 @@ def scope_fields(scope):
 
 
 # -------------------------------------------------------------- operations
-def op_headline(table, spec):
+def measure_setup(table, spec):
+    """The opening every measure figure shares: find the measure, and refuse a
+    request to add up a rate. Returns (column name, kind)."""
     name, kind = table.numeric_column(spec["measure"])
     check_sum_request(spec, name, kind)
-    whole_file = spec.get("period", "latest") == "all"
-    if spec.get("period", "latest") not in ("latest", "all"):
+    return name, kind
+
+
+def measure_tools(table, spec, name, kind):
+    """(compute, how, fmt): how to combine rows, a phrase for it, how to show it."""
+    compute, how = make_measure_function(table, name, kind, check_weight(table, spec, kind))
+    return compute, how, measure_format(table, name, kind, spec)
+
+
+def finish_figure(table, spec, result, scope_kind, compute, fmt,
+                  whole_file=False, plan_name=None):
+    """The ending headline, count and ratio figures share: pick the rows, work
+    out the value, then add scope, value and comparison to result."""
+    scope = make_scope(table, scope_kind, table.view(spec.get("grain")), whole_file)
+    value = compute(scope["rows"])
+    result.update(scope_fields(scope))
+    result.update(value_fields(value, fmt))
+    result["comparison"] = make_comparison(table, scope, value, compute, fmt, plan_name)
+    return result
+
+
+def op_headline(table, spec):
+    name, kind = measure_setup(table, spec)
+    period = spec.get("period", "latest")
+    if period not in ("latest", "all"):
         raise ValueError('Figure "%s": "period" must be "latest" or "all".' % spec["id"])
+    whole_file = period == "all"
     if whole_file and table.uses_periods(kind) and kind == "point-in-time":
         raise ValueError('"%s" is a point-in-time measure, so it cannot be added '
                          'up across periods. Show the latest period instead.' % name)
@@ -495,28 +514,17 @@ def op_headline(table, spec):
                              'column.' % name)
         plan_name, _ = table.numeric_column(spec["plan"])
 
-    compute, how = make_measure_function(table, name, kind, check_weight(table, spec, kind))
-    scope = make_scope(table, kind, table.view(spec.get("grain")), whole_file)
-    fmt = measure_format(table, name, kind, spec)
-    value = compute(scope["rows"])
+    compute, how, fmt = measure_tools(table, spec, name, kind)
     result = {"id": spec["id"], "op": "headline", "measure": name, "kind": kind,
-              "aggregation": explain_aggregation(table, kind, how, scope)}
-    result.update(scope_fields(scope))
-    result.update(value_fields(value, fmt))
-    result["comparison"] = make_comparison(table, scope, value, compute, fmt, plan_name)
-    return result
+              "aggregation": explain_aggregation(table, kind, how, None)}
+    return finish_figure(table, spec, result, kind, compute, fmt, whole_file, plan_name)
 
 
 def counting_figure(table, spec, op, compute):
     """Shared shape for the two count operations."""
     fmt = {"type": "number", "unit": ""}
-    scope = make_scope(table, None, table.view(spec.get("grain")))
-    value = compute(scope["rows"])
     result = {"id": spec["id"], "op": op, "kind": "count"}
-    result.update(scope_fields(scope))
-    result.update(value_fields(value, fmt))
-    result["comparison"] = make_comparison(table, scope, value, compute, fmt)
-    return result
+    return finish_figure(table, spec, result, None, compute, fmt)
 
 
 def op_count_rows(table, spec):
@@ -551,14 +559,9 @@ def op_ratio(table, spec):
         return numerator / denominator
 
     fmt = {"type": "percent", "unit": ""}
-    scope = make_scope(table, "flow", table.view(spec.get("grain")))
-    value = ratio(scope["rows"])
     result = {"id": spec["id"], "op": "ratio", "numerator": top, "denominator": bottom,
               "kind": "rate", "aggregation": "sum of %s divided by sum of %s" % (top, bottom)}
-    result.update(scope_fields(scope))
-    result.update(value_fields(value, fmt))
-    result["comparison"] = make_comparison(table, scope, value, ratio, fmt)
-    return result
+    return finish_figure(table, spec, result, "flow", ratio, fmt)
 
 
 def group_rows(table, by_name, rows):
@@ -581,8 +584,7 @@ def breakdown_row(name, value, total, fmt, share_ok):
 
 
 def op_breakdown(table, spec):
-    name, kind = table.numeric_column(spec["measure"])
-    check_sum_request(spec, name, kind)
+    name, kind = measure_setup(table, spec)
     by_name = table.column(spec["by"])
     if table.kinds[by_name] not in ("category", "text", "identifier"):
         raise ValueError('Cannot break down by "%s": the profile reads it as %s.'
@@ -592,9 +594,8 @@ def op_breakdown(table, spec):
         raise ValueError('Figure "%s": "limit" must be a whole number of 1 or more.'
                          % spec["id"])
 
-    compute, how = make_measure_function(table, name, kind, check_weight(table, spec, kind))
+    compute, how, fmt = measure_tools(table, spec, name, kind)
     scope = make_scope(table, kind, table.view(spec.get("grain")))
-    fmt = measure_format(table, name, kind, spec)
     total = compute(scope["rows"])
     share_ok = kind != "rate"
 
@@ -623,14 +624,12 @@ def op_breakdown(table, spec):
 
 
 def op_series(table, spec):
-    name, kind = table.numeric_column(spec["measure"])
-    check_sum_request(spec, name, kind)
+    name, kind = measure_setup(table, spec)
     if not table.uses_periods(kind):
         raise ValueError('Cannot draw "%s" by period: the data has no date column, or '
                          'it has no one-row-per-entity-per-period pattern for a '
                          'point-in-time measure.' % name)
-    compute, how = make_measure_function(table, name, kind, check_weight(table, spec, kind))
-    fmt = measure_format(table, name, kind, spec)
+    compute, how, fmt = measure_tools(table, spec, name, kind)
     points = []
     view = table.view(spec.get("grain"))
     for period in view.complete_periods:
@@ -642,12 +641,19 @@ def op_series(table, spec):
             "grain": view.grain, "points": points}
 
 
-OPERATION_FUNCTIONS = {"headline": op_headline, "count_rows": op_count_rows,
-                       "count_distinct": op_count_distinct, "ratio": op_ratio,
-                       "breakdown": op_breakdown, "series": op_series}
-REQUIRED_KEYS = {"headline": ["measure"], "count_rows": [], "count_distinct": ["column"],
-                 "ratio": ["numerator", "denominator"], "breakdown": ["measure", "by"],
-                 "series": ["measure"]}
+# One row per operation: (function, required settings, optional settings).
+# Besides these, every figure may carry the COMMON_KEYS. Order is the order the
+# error message lists them in.
+OPS = {
+    "headline": (op_headline, ["measure"],
+                 ["aggregate", "period", "weight", "plan", "unit"]),
+    "count_rows": (op_count_rows, [], []),
+    "count_distinct": (op_count_distinct, ["column"], []),
+    "ratio": (op_ratio, ["numerator", "denominator"], []),
+    "breakdown": (op_breakdown, ["measure", "by"],
+                  ["limit", "aggregate", "weight", "unit"]),
+    "series": (op_series, ["measure"], ["aggregate", "weight", "unit"]),
+}
 
 
 # -------------------------------------------------------------- spec + main
@@ -659,14 +665,15 @@ def check_figure_spec(spec, seen_ids):
         raise ValueError('The id "%s" is used twice. Give each figure its own id.'
                          % spec["id"])
     op = spec["op"]
-    if op not in OPERATIONS:
+    if op not in OPS:
         raise ValueError('I cannot do "%s". The operations I support are: %s.'
-                         % (op, ", ".join(OPERATIONS)))
-    extra = sorted(set(spec) - ALLOWED_KEYS[op])
+                         % (op, ", ".join(OPS)))
+    _, required, optional = OPS[op]
+    extra = sorted(set(spec) - COMMON_KEYS - set(required) - set(optional))
     if extra:
         raise ValueError('Figure "%s" (%s) has setting(s) I do not use: %s.'
                          % (spec["id"], op, ", ".join(extra)))
-    for key in REQUIRED_KEYS[op]:
+    for key in required:
         if key not in spec:
             raise ValueError('Figure "%s" (%s) needs "%s".' % (spec["id"], op, key))
 
@@ -690,9 +697,21 @@ def build_figures(csv_path, spec, treat_args):
     figures = {}
     for figure_spec in spec["figures"]:
         check_figure_spec(figure_spec, figures)
-        figures[figure_spec["id"]] = OPERATION_FUNCTIONS[figure_spec["op"]](table, figure_spec)
+        figures[figure_spec["id"]] = OPS[figure_spec["op"]][0](table, figure_spec)
     return {"source": {"file": os.path.basename(csv_path), "rows": len(table.rows)},
             "period": period_summary(table), "figures": figures}
+
+
+def safe_for_html(json_text):
+    """Escape the characters an HTML page acts on, so the output can be pasted
+    straight into the page's <script> block. A data value such as "</script>"
+    could otherwise end the block early. JSON readers turn these escapes back
+    into the same characters, so the data itself is unchanged."""
+    replacements = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+                    " ": "\\u2028", " ": "\\u2029"}
+    for character, escaped in replacements.items():
+        json_text = json_text.replace(character, escaped)
+    return json_text
 
 
 def main():
@@ -713,18 +732,6 @@ def main():
     except ValueError as problem:
         sys.exit(str(problem))
     print(safe_for_html(json.dumps(output, indent=2)))
-
-
-def safe_for_html(json_text):
-    """Escape the characters an HTML page acts on, so the output can be pasted
-    straight into the page's <script> block. A data value such as "</script>"
-    could otherwise end the block early. JSON readers turn these escapes back
-    into the same characters, so the data itself is unchanged."""
-    replacements = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
-                    " ": "\\u2028", " ": "\\u2029"}
-    for character, escaped in replacements.items():
-        json_text = json_text.replace(character, escaped)
-    return json_text
 
 
 if __name__ == "__main__":
