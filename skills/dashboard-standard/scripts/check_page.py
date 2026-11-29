@@ -121,6 +121,10 @@ def check_figures_block(html, file_figures):
     match = FIGURES_BLOCK.search(html)
     if not match:
         return False, 'no <script type="application/json" id="figures"> block found', None
+    # Raw "<" inside the block could end it early (a value such as "</script>").
+    # compute_figures.py writes "<" as <, so a pasted-in, unchanged copy never has one.
+    if "<" in match.group(1):
+        return False, 'the figures block holds a raw "<"; paste figures.json exactly as compute_figures.py wrote it', None
     try:
         page_figures = json.loads(match.group(1))
     except ValueError:

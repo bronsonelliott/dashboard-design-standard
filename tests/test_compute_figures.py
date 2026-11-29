@@ -230,3 +230,17 @@ class Repeatability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SafeForHtml(unittest.TestCase):
+    """The figures are pasted into the page's <script> block, so the output
+    must never hold a raw "<", ">" or "&", even when the data does."""
+
+    def test_markup_in_data_is_escaped_but_reads_back_unchanged(self):
+        result = run_script("markup_names.csv", "breakdown_markup.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for character in "<>&":
+            self.assertNotIn(character, result.stdout)
+        names = [row["name"] for row in json.loads(result.stdout)["figures"]["by_segment"]["rows"]]
+        self.assertIn("</script><b>Bold</b>", names)
+        self.assertIn("Retail & Online", names)

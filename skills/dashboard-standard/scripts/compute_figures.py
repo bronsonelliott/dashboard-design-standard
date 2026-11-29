@@ -712,7 +712,19 @@ def main():
         sys.exit("Could not read a file: %s" % problem)
     except ValueError as problem:
         sys.exit(str(problem))
-    print(json.dumps(output, indent=2))
+    print(safe_for_html(json.dumps(output, indent=2)))
+
+
+def safe_for_html(json_text):
+    """Escape the characters an HTML page acts on, so the output can be pasted
+    straight into the page's <script> block. A data value such as "</script>"
+    could otherwise end the block early. JSON readers turn these escapes back
+    into the same characters, so the data itself is unchanged."""
+    replacements = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+                    " ": "\\u2028", " ": "\\u2029"}
+    for character, escaped in replacements.items():
+        json_text = json_text.replace(character, escaped)
+    return json_text
 
 
 if __name__ == "__main__":

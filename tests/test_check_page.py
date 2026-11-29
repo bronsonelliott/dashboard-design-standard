@@ -170,3 +170,16 @@ class Starter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RawMarkupInFiguresBlock(unittest.TestCase):
+    def test_a_raw_less_than_sign_in_the_block_fails(self):
+        # The page's top comment also shows the block, so change the last one, the real one.
+        opening = '<script type="application/json" id="figures">'
+        start = PASSING_PAGE.rindex(opening) + len(opening)
+        end = PASSING_PAGE.index("</script>", start)
+        block = PASSING_PAGE[start:end]
+        page = PASSING_PAGE[:start] + block.replace('"figures"', '"<b>figures"', 1) + PASSING_PAGE[end:]
+        result = check(page)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('raw "<"', result.stdout)
