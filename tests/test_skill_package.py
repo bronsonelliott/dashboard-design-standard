@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "dashboard-standard"
-SCRIPTS = ["profile_data.py", "compute_figures.py", "check_page.py"]
+SCRIPTS = ["profile_data.py", "compute_figures.py", "check_page.py", "suggest_layout.py"]
 REFERENCES = ["brief-template.md", "chart-guide.md", "checklist.md",
               "dashboard-types.md", "rules.md"]
 

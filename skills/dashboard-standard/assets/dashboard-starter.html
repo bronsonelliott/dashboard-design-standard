@@ -16,7 +16,12 @@ HOW TO FILL THIS STARTER (for the AI building the page)
      data-kpi="figure_id"             a headline/ratio/count figure + comparison
      data-spark="series_id"           (same element as data-kpi) adds a small line
      data-chart="bars" data-figure="breakdown_id"   horizontal bars
+     data-chart="bars" data-figure="series_id"      vertical bars, one per period
      data-chart="line" data-figure="series_id"      line over periods
+   When a layout.json exists (suggest_layout.py), use exactly its slots: one
+   data-kpi per "kpis" id, one data-chart/data-figure per "panels" entry with
+   its chart type. Add or remove slot elements to match; never draw a chart
+   any other way. check_page.py --layout checks it.
 4. Delete the sample-data label if the data is real; keep it if it is invented.
 5. Colors: only change the three --series-N values, and only for brand colors
    the person gave you that pass the standard's contrast rules.
@@ -196,6 +201,33 @@ function barChart(rows, { title = "" } = {}) {
     + `<line x1="${zero}" y1="0" x2="${zero}" y2="${height}" stroke="var(--ink)"/>${parts}</svg>`;
 }
 
+/**
+ * Vertical bars from a series figure's points ({period_display, value, display}), one per period.
+ * Bars start at zero; if any value is negative, all bars share one zero line.
+ * The period is printed under each bar and the figure's own display string above it.
+ */
+function columnChart(points, { title = "" } = {}) {
+  const slot = 70, plotHeight = 150, top = 22, bottom = 26, barWidth = 38;
+  const low = Math.min(0, ...points.map((p) => p.value));
+  const high = Math.max(0, ...points.map((p) => p.value));
+  const span = high - low || 1;
+  const y = (v) => top + (1 - (v - low) / span) * plotHeight;
+  const zero = y(0);
+  const width = Math.max(points.length, 5) * slot; // at least five slots wide, so two bars are not huge
+  const parts = points.map((p, i) => {
+    const centre = (width - points.length * slot) / 2 + i * slot + slot / 2; // few bars stay centred and modest
+    const barTop = Math.min(zero, y(p.value));
+    const barHeight = Math.abs(y(p.value) - zero);
+    const labelY = p.value < 0 ? barTop + barHeight + 14 : barTop - 5;
+    return `<rect x="${centre - barWidth / 2}" y="${barTop}" width="${barWidth}" height="${barHeight}" fill="var(--series-1)"/>`
+      + `<text x="${centre}" y="${labelY}" text-anchor="middle">${esc(p.display)}</text>`
+      + `<text class="tick" x="${centre}" y="${top + plotHeight + 18}" text-anchor="middle">${esc(p.period_display)}</text>`;
+  }).join("");
+  const height = top + plotHeight + bottom;
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<line x1="0" y1="${zero}" x2="${width}" y2="${zero}" stroke="var(--ink)"/>${parts}</svg>`;
+}
+
 /** A line over periods from a series figure's points ({period_display, value, display}). Labels the first and last point. */
 function lineChart(points, { title = "" } = {}) {
   const width = 460, height = 200, left = 14, right = 14, top = 24, bottom = 36;
@@ -241,7 +273,9 @@ document.querySelectorAll("[data-chart]").forEach((slot) => {
   if (!f) { slot.innerHTML = missing(slot.dataset.figure); return; }
   const heading = slot.closest("section") && slot.closest("section").querySelector("h2");
   const title = heading ? heading.textContent : f.id;
-  if (slot.dataset.chart === "bars") slot.innerHTML = barChart(f.rows, { title });
+  // "bars" draws a breakdown as horizontal rows and a series as vertical bars by period.
+  if (slot.dataset.chart === "bars" && f.points) slot.innerHTML = columnChart(f.points, { title });
+  else if (slot.dataset.chart === "bars") slot.innerHTML = barChart(f.rows, { title });
   if (slot.dataset.chart === "line") slot.innerHTML = lineChart(f.points, { title });
 });
 </script>

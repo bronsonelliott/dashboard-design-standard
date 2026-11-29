@@ -2,7 +2,7 @@
 """Check the code half of the standard's pre-release checklist on a finished page.
 
 Usage:
-    python3 check_page.py page.html figures.json [--sample]
+    python3 check_page.py page.html figures.json [--sample] [--layout layout.json]
 
 Prints one line per check (PASS or FAIL, then a plain reason) and exits 0 only
 if every check passes. The checks:
@@ -17,6 +17,10 @@ if every check passes. The checks:
   5. Every rule ID shown on the page exists in references/rules.md.
   6. When the data is invented (--sample, or "sample": true in the figures),
      a sample-data label is visible.
+  7. Only with --layout layout.json (written by suggest_layout.py): the page
+     uses exactly the layout's slots. Every KPI is a data-kpi="id" slot, every
+     panel is a data-chart="bars|line" data-figure="id" slot with the same chart
+     type, and no chart slot shows a figure the layout does not list.
 
 Standard library only.
 """
@@ -187,14 +191,61 @@ def check_sample_label(text, needed):
     return False, "the data is sample data but no sample-data label is visible"
 
 
+class SlotReader(HTMLParser):
+    """Collects the page's display slots: data-kpi ids and (chart, figure) pairs."""
+
+    def __init__(self):
+        super().__init__()
+        self.kpis = []
+        self.charts = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if attributes.get("data-kpi"):
+            self.kpis.append(attributes["data-kpi"])
+        if "data-chart" in attributes:
+            self.charts.append((attributes["data-chart"], attributes.get("data-figure", "")))
+
+
+def check_layout(html, layout):
+    """The page must hold exactly the slots the layout lists."""
+    reader = SlotReader()
+    reader.feed(html)
+    problems = []
+    for figure_id in layout.get("kpis", []):
+        if figure_id not in reader.kpis:
+            problems.append('KPI slot data-kpi="%s" is missing' % figure_id)
+    wanted = {panel["figure"]: panel["chart"] for panel in layout.get("panels", [])}
+    for figure_id, chart in wanted.items():
+        shown = [c for c, f in reader.charts if f == figure_id]
+        if not shown:
+            problems.append('panel "%s" (%s) is missing' % (figure_id, chart))
+        elif chart not in shown:
+            problems.append('panel "%s" is drawn as %s, but the layout says %s'
+                            % (figure_id, shown[0], chart))
+    for chart, figure_id in reader.charts:
+        if figure_id not in wanted:
+            problems.append('panel "%s" (%s) is not in the layout' % (figure_id, chart))
+    if problems:
+        return False, "; ".join(problems)
+    return True, "the page uses exactly the layout's slots"
+
+
 def is_sample(figures, flag):
     return flag or figures.get("sample") is True
 
 
 def main(argv):
     args = [a for a in argv if a != "--sample"]
+    layout_path = None
+    if "--layout" in args:
+        position = args.index("--layout")
+        layout_path = args[position + 1] if position + 1 < len(args) else None
+        args = args[:position] + args[position + 2:]
+        if layout_path is None:
+            args = []  # fall through to the usage message
     if len(args) != 2:
-        print("Usage: check_page.py page.html figures.json [--sample]")
+        print("Usage: check_page.py page.html figures.json [--sample] [--layout layout.json]")
         return 2
     # Comments are notes to the builder, not part of the page; drop them first.
     html = re.sub(r"<!--.*?-->", "", Path(args[0]).read_text(), flags=re.S)
@@ -210,6 +261,9 @@ def main(argv):
         ("rule IDs", check_rule_ids(text)),
         ("sample label", check_sample_label(text, is_sample(file_figures, "--sample" in argv))),
     ]
+    if layout_path:
+        layout = json.loads(Path(layout_path).read_text())
+        results.append(("layout", check_layout(html, layout)))
     for name, (passed, reason) in results:
         print("%s %s: %s" % ("PASS" if passed else "FAIL", name, reason))
     return 0 if all(passed for _, (passed, _) in results) else 1
