@@ -1,0 +1,1 @@
+{"figures":[{"id":"margin","op":"ratio","numerator":"Profit","denominator":"Sales"},{"id":"orders","op":"count_distinct","column":"Order ID"}]}
