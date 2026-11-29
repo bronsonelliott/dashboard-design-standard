@@ -24,7 +24,7 @@ If you can't read the file or can't run Python, say so in one plain sentence and
 ## 2. Get the data
 
 - With a file: use it.
-- With no file: write invented sample data to a CSV first. Make it small and realistic. Use the same scripts on it. Keep the visible sample-data label on the page. Put `"sample": true` in the figures, or pass `--sample` to the checker.
+- With no file: write invented sample data to a CSV first. Make it small and realistic. Use the same scripts on it. Keep the visible sample-data label on the page, and pass `--sample` to the checker. Don't edit `figures.json` to mark it.
 
 ## 3. Ask at most two questions
 

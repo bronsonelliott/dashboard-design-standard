@@ -47,7 +47,7 @@ ID_ANYWHERE_WORDS = {"zip", "postal", "postcode"}
 ALLOWED_KINDS = ["identifier", "date", "category", "text",
                  "rate", "point-in-time", "flow"]
 
-DATE_FORMATS = ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%Y-%m"]
+DATE_FORMATS = ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%m/%d/%y", "%Y-%m"]
 CURRENCY_SYMBOLS = "$€£"
 
 # Daily data counts a month (or quarter, or year) as complete once its last
@@ -225,6 +225,12 @@ def find_grain(dates):
         return "quarter"
     if gaps and all(365 <= g <= 366 for g in gaps):
         return "year"
+    # With gaps (a missing month) or a single date, the spacing says nothing.
+    # Dates that all sit on the 1st, or all on a month's last day, are months.
+    if distinct and all(d.day == 1 for d in distinct):
+        return "month"
+    if distinct and all(d == period_end(d, "month") for d in distinct):
+        return "month"
     return "day"
 
 
@@ -260,6 +266,45 @@ def last_period_is_complete(last_day, data_grain, period_grain):
     return last_month == end.month
 
 
+def period_start(day, grain):
+    """The first calendar day of the month, quarter or year that holds day."""
+    month = {"month": day.month, "quarter": (day.month - 1) // 3 * 3 + 1,
+             "year": 1}[grain]
+    return date(day.year, month, 1)
+
+
+def first_period_is_complete(first_day, data_grain, period_grain):
+    """Is the period (at period_grain) holding the data's first date complete
+    at its start? The mirror of last_period_is_complete: daily data must begin
+    within the first days of the period, so a file starting on 15 Jan does not
+    count January. Coarser rows must begin in the period's first month."""
+    if data_grain == period_grain:
+        return True
+    start = period_start(first_day, period_grain)
+    if data_grain == "day":
+        return (first_day - start).days <= DAILY_PERIOD_TOLERANCE_DAYS
+    first_month = first_day.month
+    if data_grain == "quarter":
+        first_month = (first_month - 1) // 3 * 3 + 1
+    return first_month == start.month
+
+
+def complete_periods(periods, first_day, last_day, data_grain, period_grain):
+    """The sorted period labels (at period_grain) that are complete: the first
+    one is dropped when the data starts partway in, the last when it ends early.
+    One place for the rule, used by the profile and by compute_figures."""
+    complete = list(periods)
+    if complete and not last_period_is_complete(last_day, data_grain, period_grain):
+        complete = complete[:-1]
+    # A lone period is kept even if it started late: dropping it would leave
+    # nothing to show. The rule exists so a half period never becomes the
+    # prior period in a comparison.
+    if len(complete) > 1 and complete[0] == periods[0] and \
+            not first_period_is_complete(first_day, data_grain, period_grain):
+        complete = complete[1:]
+    return complete
+
+
 def describe_dates(columns, rows):
     """Find the first date column and describe its grain and periods.
     Returns (date_info, period_per_row). period_per_row is None without dates."""
@@ -278,9 +323,7 @@ def describe_dates(columns, rows):
     period_per_row = [period_label(d, headline_grain) if d else None for d in parsed]
 
     periods = sorted({p for p in period_per_row if p})
-    complete = list(periods)
-    if not last_period_is_complete(max(dates), grain, headline_grain):
-        complete = periods[:-1]
+    complete = complete_periods(periods, min(dates), max(dates), grain, headline_grain)
     info = {"column": entry["name"], "grain": grain, "headline_grain": headline_grain,
             "periods": periods,
             "latest_complete_period": complete[-1] if complete else None,

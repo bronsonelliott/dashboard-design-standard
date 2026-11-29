@@ -74,6 +74,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 
 import profile_data  # lives next to this script
 
@@ -152,10 +153,10 @@ def period_display(label):
 class View:
     """Every row's period at one grain, and which periods are complete."""
 
-    def __init__(self, grain, period_of_row, periods, latest, prior):
+    def __init__(self, grain, period_of_row, complete, latest, prior):
         self.grain = grain
         self.period_of_row = period_of_row
-        self.complete_periods = [p for p in periods if latest and p <= latest]
+        self.complete_periods = complete
         self.latest = latest  # latest complete period
         self.prior = prior
 
@@ -207,6 +208,9 @@ class Table:
                       for d in self.days]
             latest, prior = self.date["latest_complete_period"], self.date["prior_period"]
             periods = self.date["periods"]
+            complete = profile_data.complete_periods(
+                periods, min(d for d in self.days if d), max(d for d in self.days if d),
+                self.date["grain"], base_grain)
             grain = base_grain
         else:
             if GRAIN_SIZE[grain] < GRAIN_SIZE[base_grain]:
@@ -215,17 +219,15 @@ class Table:
             labels = [profile_data.period_label(d, grain) if d else None
                       for d in self.days]
             periods = sorted({p for p in labels if p})
-            last_day = max(d for d in self.days if d)
-            if profile_data.last_period_is_complete(last_day, self.date["grain"], grain):
-                complete = periods
-            else:
-                complete = periods[:-1]
+            real_days = [d for d in self.days if d]
+            complete = profile_data.complete_periods(
+                periods, min(real_days), max(real_days), self.date["grain"], grain)
             latest = complete[-1] if complete else None
             prior = complete[-2] if len(complete) >= 2 else None
         if latest is None:
             raise ValueError("Every %s in the data is partial, so there is no "
                              "complete period to use as the headline." % grain)
-        return View(grain, labels, periods, latest, prior)
+        return View(grain, labels, complete, latest, prior)
 
     def find_active_rows(self):
         """Row numbers whose Status says active, or None if there is no such column."""
@@ -263,8 +265,11 @@ class Table:
             index = self.header.index(name)
             raw = [row[index] for row in self.rows]
             values = [profile_data.parse_number(cell) if cell else None for cell in raw]
-            if self.kinds[name] == "rate" and profile_data.any_percent_sign(raw):
-                values = [v / 100 if v is not None else None for v in values]
+            if self.kinds[name] == "rate":
+                # Divide by 100 only the cells that carry a % sign: "12%" is
+                # 0.12, but a cell already written as 0.12 stays 0.12.
+                values = [v / 100 if v is not None and cell.endswith("%") else v
+                          for v, cell in zip(values, raw)]
             self.number_cache[name] = values
         return self.number_cache[name]
 
@@ -292,6 +297,48 @@ class Table:
         if kind == "point-in-time" and self.entity is None:
             return False
         return True
+
+    def is_repeated_snapshot(self):
+        """True when the same thing is listed on more than one date (a SKU's
+        stock every day), so the rows are readings of it, not separate objects
+        (subscriptions, each starting once). Looks for a category or identifier
+        column, not a Status, with no value twice on one date, some value on
+        2+ dates, and some date holding 2+ rows."""
+        if self.days is None:
+            return False
+        rows_per_date = Counter(d for d in self.days if d)
+        if max(rows_per_date.values(), default=0) < 2:
+            return False
+        for index, name in enumerate(self.header):
+            if self.kinds[name] not in ("category", "identifier"):
+                continue
+            if profile_data.name_has_any(name, {"status"}):
+                continue
+            dates_of = {}
+            twice_on_one_date = False
+            for row, day in zip(self.rows, self.days):
+                if day is None or row[index] == "":
+                    continue
+                if day in dates_of.setdefault(row[index], set()):
+                    twice_on_one_date = True
+                dates_of[row[index]].add(day)
+            if not twice_on_one_date and any(len(d) >= 2 for d in dates_of.values()):
+                return True
+        return False
+
+    def snapshot_rows(self, kind):
+        """(rows, date) for the most recent snapshot: the rows on the latest
+        date inside the latest complete period. (None, None) when the file
+        is not a repeated snapshot."""
+        if self.days is None or not self.is_repeated_snapshot():
+            return None, None
+        view = self.base_view
+        eligible = self.eligible_rows(kind)
+        in_period = [i for i in eligible if view.period_of_row[i] == view.latest]
+        if not in_period:
+            return [], None
+        latest_day = max(self.days[i] for i in in_period)
+        return [i for i in in_period if self.days[i] == latest_day], latest_day
 
     def eligible_rows(self, kind):
         """All rows, or active rows only for a point-in-time measure."""
@@ -335,6 +382,12 @@ def make_scope(table, kind, view, whole_file=False):
             why = ("This is a current snapshot and the data holds no earlier "
                    "reading of it")
             text = "current snapshot"
+            snapshot, day = table.snapshot_rows(kind)
+            if snapshot is not None:
+                rows = snapshot
+                if day is not None:
+                    text = "snapshot on %d %s %d" % (day.day, MONTH_NAMES[day.month - 1],
+                                                     day.year)
         if kind == "point-in-time" and table.active_rows is not None:
             text += ", active rows only (%d of %d)" % (len(rows), len(table.rows))
         scope.update(rows=rows, text=text, no_prior_reason=why)
@@ -590,21 +643,23 @@ def op_breakdown(table, spec):
         raise ValueError('Cannot break down by "%s": the profile reads it as %s.'
                          % (by_name, table.kinds[by_name]))
     limit = spec.get("limit", 8)
-    if not isinstance(limit, int) or limit < 1:
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ValueError('Figure "%s": "limit" must be a whole number of 1 or more.'
                          % spec["id"])
 
     compute, how, fmt = measure_tools(table, spec, name, kind)
     scope = make_scope(table, kind, table.view(spec.get("grain")))
     total = compute(scope["rows"])
-    share_ok = kind != "rate"
-
     scored = []
     for category, rows in group_rows(table, by_name, scope["rows"]).items():
         value = compute(rows)
         if value is not None:
             scored.append((category, value, rows))
     scored.sort(key=lambda item: (-item[1], item[0]))
+    # A share of a total only makes sense when every part is positive: with a
+    # loss in the mix the shares pass 100% or go negative, so they are left out.
+    share_ok = kind != "rate" and not (
+        (total is not None and total < 0) or any(v < 0 for _, v, _ in scored))
 
     output_rows = [breakdown_row(c, v, total, fmt, share_ok) for c, v, _ in scored[:limit]]
     rest = scored[limit:]
