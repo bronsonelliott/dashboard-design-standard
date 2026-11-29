@@ -1,0 +1,9 @@
+Subscription ID,Account ID,Status,Start Date,Seats,MRR
+S-001,A-01,Active,2025-01-05,10,"$1,200"
+S-002,A-02,Active,2025-01-19,4,$480
+S-003,A-03,Cancelled,2025-01-28,25,"$3,000"
+S-004,A-04,Active,2025-02-06,8,$960
+S-005,A-05,Active,2025-02-14,15,"$1,800"
+S-006,A-06,Cancelled,2025-02-20,3,$360
+S-007,A-07,Active,2025-02-25,40,"$4,800"
+S-008,A-08,Active,2025-02-27,6,$720
