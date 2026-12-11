@@ -98,3 +98,22 @@ class LayoutAgainstFiguresTests(unittest.TestCase):
         extra = '<div class="kpi" data-kpi="trend"></div>'
         line = layout_line(check_layout(page_with(MARGIN_SLOT, MARGIN_SLOT + extra), LAYOUT))[0]
         self.assertRegex(line, r"^FAIL.*trend.*not in the layout")
+
+
+class ChartTypeAndFallbackTests(unittest.TestCase):
+    def test_a_chart_type_the_page_cannot_draw_fails(self):
+        layout = {"kpis": LAYOUT["kpis"],
+                  "panels": [{"figure": "trend", "chart": "radar", "role": "trend"},
+                             LAYOUT["panels"][1]]}
+        page = page_with(TREND_SLOT, '<div data-chart="radar" data-figure="trend"></div>')
+        line = layout_line(check_layout(page, layout))[0]
+        self.assertRegex(line, r"^FAIL.*radar chart, which the page cannot draw")
+
+    def test_a_fallback_must_be_said_on_the_page(self):
+        note = "The picker chose a sparkline; it is drawn as a line."
+        layout = {"kpis": LAYOUT["kpis"],
+                  "panels": [dict(LAYOUT["panels"][0], fallback=note), LAYOUT["panels"][1]]}
+        line = layout_line(check_layout(PASSING_PAGE, layout))[0]
+        self.assertRegex(line, r"^FAIL.*does not say so")
+        said = page_with(TREND_SLOT, "<p>%s</p>%s" % (note, TREND_SLOT))
+        self.assertRegex(layout_line(check_layout(said, layout))[0], r"^PASS")

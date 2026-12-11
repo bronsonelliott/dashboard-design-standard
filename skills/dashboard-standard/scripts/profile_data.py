@@ -7,15 +7,36 @@ Usage:
 Prints one JSON profile to stdout. Later steps use it to aggregate correctly:
 never add up a rate, never add up a point-in-time measure across periods.
 
-Every column goes through the same ordered checks, first match wins:
-    identifier, date, rate, point-in-time, flow, then unclear.
-A column is "unclear" only when no name or value-range check decides it.
-It then takes the row-pattern reading: point-in-time if the same entity
-repeats once per period (each account once per month), otherwise flow.
-The profile records which check decided each column.
+This file is the ONE place that reads what each column is. suggest_layout.py
+(which picks the dashboard) and compute_figures.py (which does the math) both
+read columns through it, so they can never disagree about a column: a level
+the layout shows as its latest value is never added up by the math.
+
+Words in the column NAME decide each column's role (the word lists below,
+which won a three-run test of ways to pick a dashboard). Values are used only for basic facts
+(does it parse as a date or a number, how many different values) and as a
+safety net. Each column gets one role:
+
+    identifier, sequence      never a measure (Order ID, Line)
+    date, calendar_part       the time axis, or a bare year/month number
+    category, label, text     things to split or name rows by
+    flow                      added up over time (sales, calls)
+    pit                       point-in-time: a level, never added across
+                              periods (headcount, balance, units on hand)
+    rate                      never added up (margin %, discount, price)
+    plan, actual              a plan/target/budget column and its actual
+
+and one coarser "kind" for the math: identifier, date, category, text, flow,
+point-in-time or rate (plan and actual are added up like a flow).
+
+A numeric column no name check settles is "unclear". It then takes the
+row-pattern reading: point-in-time if one category column appears once per
+period (each account once per month), otherwise flow. The profile records
+which check decided each column.
 
 A person can correct a reading in a plain reply; that comes back here as
---treat "Amount=point-in-time" and is marked as an override.
+--treat "Amount=point-in-time" and is marked as an override. The role
+follows the correction, so the layout and the math both use it.
 
 Standard library only.
 """
@@ -28,20 +49,69 @@ import json
 import re
 import sys
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 # ---------------------------------------------------------------- word lists
-# Words are compared in singular form ("sales" -> "sale", "seats" -> "seat").
-# "amount" is deliberately in none of these lists: it is the classic unclear
-# column, so it is settled by the row pattern instead of by its name.
-RATE_WORDS = {"rate", "pct", "percent", "ratio", "margin", "discount",
-              "share", "utilization", "utilisation"}
-POINT_IN_TIME_WORDS = {"balance", "headcount", "inventory", "mrr", "arr",
-                       "seat", "outstanding", "stock"}
-FLOW_WORDS = {"sale", "revenue", "profit", "cost", "quantity", "unit"}
-PLAN_WORDS = {"plan", "target", "budget", "forecast", "goal"}
-ID_ENDING_WORDS = {"id", "key", "code", "number", "no", "num"}
-ID_ANYWHERE_WORDS = {"zip", "postal", "postcode"}
+# The name rules that won the layout test (see suggest_layout.py). Every word is
+# compared in singular, lower case ("Sales" -> "sale"). Earlier lists win:
+# a rate word beats a plan word, which beats a point-in-time word, and so on
+# (see numeric_role). "amount", "value" and "total" on their own are in no
+# list on purpose: they are settled by the row pattern instead.
+DATE_WORDS = {"date", "day", "month", "week", "quarter", "year", "period", "time",
+              "timestamp", "datetime", "start", "end", "created", "updated", "dt"}
+ID_ENDING = {"id", "key", "code", "number", "no", "num", "uuid", "guid", "sku", "ref", "respondent"}
+ID_ANYWHERE = {"zip", "postal", "postcode"}
+SEQUENCE_NAMES = {"line", "seq", "sequence", "rank", "sort", "position", "row", "index"}
+
+PLAN_WORDS = {"plan", "target", "budget", "forecast", "goal", "quota", "objective",
+              "benchmark", "expected", "prior", "previous", "py", "ly"}
+ACTUAL_WORDS = {"actual", "act", "current", "result"}
+
+RATE_WORDS = {"rate", "pct", "percent", "percentage", "ratio", "margin", "discount",
+              "share", "utilization", "utilisation", "grade", "score", "index",
+              "average", "avg", "mean", "price", "nps", "csat", "satisfaction",
+              "yield", "occupancy", "attrition", "turnover", "uptime", "availability",
+              "accuracy", "latency", "duration", "wait", "tenure", "age", "per",
+              "proportion", "fraction", "probability", "roi", "growth", "time",
+              "length", "density", "median"}
+PER_UNIT_MONEY = {"price", "cost", "value", "rate", "margin", "profit", "revenue", "sale"}
+FLOW_MODIFIERS = {"new", "added", "add", "hired", "hire", "terminated", "churned",
+                  "lost", "gained", "change", "flow", "net", "incoming", "outgoing"}
+POINT_IN_TIME_WORDS = {"balance", "headcount", "employee", "fte", "staff", "inventory",
+                       "stock", "onhand", "hand", "mrr", "arr", "seat", "subscriber",
+                       "backlog", "outstanding", "receivable", "payable", "asset",
+                       "liability", "equity", "cash", "debt", "loan", "recurring", "level",
+                       "closing", "ending", "opening", "deposit", "aum",
+                       "nav", "population", "capacity", "active", "open", "holding",
+                       "customer", "member", "head"}
+FLOW_WORDS = {"sale", "revenue", "profit", "cost", "quantity", "qty", "unit", "expense",
+              "spend", "income", "order", "call", "session", "signup", "visit",
+              "visitor", "click", "impression", "lead", "conversion", "ticket",
+              "issue", "item", "count", "hour", "volume", "shipment", "transaction",
+              "payment", "view", "download", "install", "trial", "booking",
+              "purchase", "total", "claim", "incident", "return", "refund", "wage",
+              "salary", "pay", "fee", "tax", "commission", "bonus"}
+UNCLEAR_NAMES = {"amount", "value", "number", "metric", "measure", "total"}
+# Rate words that measure time or size per thing: a rate unless the name also
+# carries a unit that adds up ("Talk Time Minutes" is a flow).
+SOFT_RATE = {"time", "age", "length", "wait", "duration", "median", "per", "tenure", "density"}
+SUMMABLE_UNITS = {"total", "minute", "hour", "second", "count", "sum", "min", "hr"}
+# Point-in-time words that lose to a flow word in the same name ("Customer Orders").
+WEAK_PIT = {"customer", "employee", "member", "open", "active", "capacity", "head", "staff"}
+NEVER_DIMENSION = {"email", "contact", "description", "comment", "note", "address",
+                   "url", "phone", "name"}
+# The words that make a plan or target column a comparison for profile users.
+STRONG_PLAN = {"plan", "target", "budget", "forecast", "goal", "quota"}
+
+# The math kind for each role. Plan and actual columns are added up like a flow.
+KIND_OF_ROLE = {"identifier": "identifier", "sequence": "identifier",
+                "date": "date", "calendar_part": "category",
+                "category": "category", "label": "text", "text": "text",
+                "flow": "flow", "plan": "flow", "actual": "flow", "unclear": "unclear",
+                "pit": "point-in-time", "rate": "rate"}
+# The role a --treat correction gives, by kind.
+ROLE_OF_KIND = {"identifier": "identifier", "date": "date", "category": "category",
+                "text": "text", "rate": "rate", "point-in-time": "pit", "flow": "flow"}
 
 # Kinds a person may set with --treat.
 ALLOWED_KINDS = ["identifier", "date", "category", "text",
@@ -53,6 +123,14 @@ CURRENCY_SYMBOLS = "$€£"
 # Daily data counts a month (or quarter, or year) as complete once its last
 # date is within this many days of the period's final day.
 DAILY_PERIOD_TOLERANCE_DAYS = 6
+# A week is complete only when the data reaches its last day, or the day before
+# (weekly readings dated Saturday still close the week).
+WEEKLY_PERIOD_TOLERANCE_DAYS = 1
+
+
+def tolerance_days(period_grain):
+    """How many days short of a period's edge daily data may stop and still count it."""
+    return WEEKLY_PERIOD_TOLERANCE_DAYS if period_grain == "week" else DAILY_PERIOD_TOLERANCE_DAYS
 
 
 # ------------------------------------------------------------- reading values
@@ -122,12 +200,6 @@ def name_has_any(name, word_set):
     return any(word in word_set for word in words_in(name))
 
 
-def name_says_identifier(name):
-    words = words_in(name)
-    if not words:
-        return False
-    return words[-1] in ID_ENDING_WORDS or any(w in ID_ANYWHERE_WORDS for w in words)
-
 
 # -------------------------------------------------------------- value checks
 def looks_like_codes(values):
@@ -139,79 +211,150 @@ def looks_like_codes(values):
     return same_length and len(values[0]) >= 5 and any(v.startswith("0") for v in values)
 
 
-def values_look_like_identifier(values):
-    """Text that is unique on every row, or digit codes with leading zeros."""
-    if looks_like_codes(values):
-        return True
-    # Cheap checks first: it must be unique on every row.
-    if len(values) < 2 or len(set(values)) != len(values):
-        return False
-    if not all(parse_number(v) is None for v in values):
-        return False
-    all_dates = all(parse_date(v) is not None for v in values)  # unique dates are dates
-    return not all_dates
-
-
-def any_percent_sign(cells):
-    """True when any cell ends with a percent sign ('45%')."""
-    return any(cell.endswith("%") for cell in cells)
-
-
-def value_range_says_rate(raw_values, numbers):
-    """A percent sign, or every value between 0 and 1 with some decimals."""
-    if any_percent_sign(raw_values):
-        return True
-    in_range = all(0 <= n <= 1 for n in numbers)
-    has_decimals = any(n != int(n) for n in numbers)
-    return in_range and has_decimals
-
-
 # ------------------------------------------------------------ column reading
-def read_column(name, values):
-    """Run the ordered checks on one column. Returns a dict with the kind and
-    the deciding check. Numeric columns no check can settle come back as kind
-    'unclear' with decided_by None; the row pattern settles them later."""
-    filled = [v for v in values if v != ""]
-    entry = {"name": name, "kind": "text", "decided_by": "value pattern",
-             "unclear": False, "note": None, "is_numeric": False}
-    if not filled:
-        return entry
+def read_roles(header, rows):
+    """Decide each column's role from its NAME (the name rules). Values
+    give only basic facts. Returns one dict per column with its role, the
+    check that decided it, and the facts the layout picker uses."""
+    cols = []
+    for i, name in enumerate(header):
+        values = [r[i] for r in rows if r[i] != ""]
+        words = words_in(name)
+        numbers = [parse_number(v) for v in values]
+        is_numeric = bool(values) and all(n is not None for n in numbers)
+        dates = bool(values) and all(parse_date(v) is not None for v in values)
+        col = {"name": name, "index": i, "words": words, "numeric": is_numeric,
+               "sum": sum(numbers) if is_numeric else 0.0,
+               "numbers": numbers if is_numeric else [],
+               "distinct": len(set(values)), "filled": len(values), "role": "text",
+               "decided_by": "value pattern", "unclear": False}
 
-    # 1. identifier
-    if name_says_identifier(name):
-        entry.update(kind="identifier", decided_by="name")
-        return entry
-    long_text = sum(len(v) for v in filled) / len(filled) > 40
-    if not long_text and values_look_like_identifier(filled):
-        entry.update(kind="identifier", decided_by="value pattern")
-        return entry
+        if len(words) == 1 and words[0] in SEQUENCE_NAMES and is_numeric:
+            col.update(role="sequence", decided_by="name")
+        elif words and (words[-1] in ID_ENDING or any(w in ID_ANYWHERE for w in words)):
+            col.update(role="identifier", decided_by="name")
+        elif is_numeric and looks_like_codes(values):
+            # Safety net kept from the skill's first profiler: same-length
+            # digit codes with a leading zero (ZIP codes) are never a measure.
+            col.update(role="identifier", decided_by="value pattern",
+                       numeric=False, sum=0.0, numbers=[])
+        elif not is_numeric and dates:
+            col["role"] = "date"
+        elif is_numeric and name_has_any(name, DATE_WORDS) and not name_has_any(name, RATE_WORDS):
+            col.update(role="calendar_part", decided_by="name")   # a bare year or month number
+        elif not is_numeric:
+            repeats = len(values) > 0 and col["distinct"] < len(values)
+            col["role"] = "category" if repeats else "text"
+            if col["role"] == "text" and values and col["distinct"] == len(values) \
+                    and not name_has_any(name, NEVER_DIMENSION):
+                col["role"] = "label"          # unique per row: a row label
+        else:
+            col["role"], col["decided_by"] = numeric_role(name, words, values, numbers)
+        cols.append(col)
+    return cols
 
-    # 2. date
-    if all(parse_date(v) is not None for v in filled):
-        entry.update(kind="date")
-        return entry
 
-    # Not numeric: a category if the text repeats, otherwise plain text.
-    numbers = [parse_number(v) for v in filled]
-    if any(n is None for n in numbers):
-        repeats = len(set(filled)) < len(filled)
-        entry["kind"] = "category" if repeats and not long_text else "text"
-        return entry
+def numeric_role(name, words, values, numbers):
+    """(role, decided_by): rate / plan / actual / pit / flow / unclear, by
+    name; a value check only as a guard."""
+    hard = [w for w in words if w in RATE_WORDS and w not in SOFT_RATE]
+    soft = [w for w in words if w in SOFT_RATE]
+    if "%" in name or hard:
+        return "rate", "name"
+    if soft and not any(w in SUMMABLE_UNITS for w in words):
+        return "rate", "name"
+    if "unit" in words and any(w in PER_UNIT_MONEY for w in words):
+        return "rate", "name"
+    if name_has_any(name, PLAN_WORDS):
+        return "plan", "name"
+    if name_has_any(name, ACTUAL_WORDS):
+        return "actual", "name"
+    if name_has_any(name, FLOW_MODIFIERS):
+        return "flow", "name"
+    pit_hits = [w for w in words if w in POINT_IN_TIME_WORDS]
+    if pit_hits and not (all(w in WEAK_PIT for w in pit_hits) and name_has_any(name, FLOW_WORDS)):
+        return "pit", "name"
+    if name_has_any(name, FLOW_WORDS) and not set(words) <= UNCLEAR_NAMES:
+        return "flow", "name"
+    # Guard only (not a name rule): a percent sign, or all values 0..1 with
+    # decimals, is a rate even when the name says nothing.
+    if any(v.endswith("%") for v in values):
+        return "rate", "value range"
+    if all(0 <= n <= 1 for n in numbers) and any(n != int(n) for n in numbers):
+        return "rate", "value range"
+    # Guard: an unrecognised name with a 0-100 scale and decimals is a rate.
+    if not set(words) <= UNCLEAR_NAMES and numbers \
+            and all(0 <= n <= 100 for n in numbers) \
+            and any(n != int(n) for n in numbers) and max(numbers) > 1:
+        return "rate", "value range"
+    return "unclear", None
 
-    entry["is_numeric"] = True
-    # 3. rate   4. point-in-time   5. flow   (name first, then value range for rates)
-    if "%" in name or name_has_any(name, RATE_WORDS):
-        entry.update(kind="rate", decided_by="name")
-    elif value_range_says_rate(filled, numbers):
-        entry.update(kind="rate", decided_by="value range")
-    elif name_has_any(name, POINT_IN_TIME_WORDS):
-        entry.update(kind="point-in-time", decided_by="name")
-    elif name_has_any(name, FLOW_WORDS):
-        entry.update(kind="flow", decided_by="name")
-    else:
-        # 6. unclear: settled later by the row pattern.
-        entry.update(kind="unclear", decided_by=None)
-    return entry
+
+def month_label(text):
+    day = parse_date(text) if text else None
+    return None if day is None else (day.year, day.month)
+
+
+def settle_unclear_roles(cols, rows):
+    """Unclear numerics: point-in-time when one category column appears once
+    per month (an entity), else flow. Safe direction: never sum a level.
+    Returns the entity column's name, or None."""
+    if not any(c["role"] == "unclear" for c in cols):
+        return None
+    date_col = next((c for c in cols if c["role"] == "date"), None)
+    entity = None
+    if date_col is not None:
+        periods = [month_label(r[date_col["index"]]) for r in rows]
+        for c in cols:
+            if c["role"] not in ("category", "identifier", "label"):
+                continue
+            seen = {}
+            ok = True
+            multi = False
+            for r, p in zip(rows, periods):
+                v = r[c["index"]]
+                if v == "" or p is None:
+                    continue
+                key = (p, v)
+                if key in seen:
+                    ok = False
+                    break
+                seen[key] = 1
+            if ok and seen:
+                per_val = {}
+                for (p, v) in seen:
+                    per_val.setdefault(v, set()).add(p)
+                multi = any(len(s) >= 2 for s in per_val.values())
+            if ok and multi:
+                entity = c
+                break
+    for c in cols:
+        if c["role"] == "unclear":
+            c["role"] = "pit" if entity is not None else "flow"
+            c["unclear"] = True
+            c["decided_by"] = "row pattern (unclear)"
+            c["entity"] = entity["name"] if entity is not None else None
+    return entity["name"] if entity is not None else None
+
+
+def column_roles(header, rows, treat_args=()):
+    """Every column's role and kind, with the person's corrections applied.
+    Both the layout picker and the figure calculator read columns here."""
+    cols = read_roles(header, rows)
+    settle_unclear_roles(cols, rows)
+    for c in cols:
+        c["kind"] = KIND_OF_ROLE[c["role"]]
+        c["note"] = None
+        if c["unclear"]:
+            if c["role"] == "pit":
+                c["note"] = ("Read as point-in-time because each %s appears once "
+                             "per period. Reply with a correction if that is wrong."
+                             % c["entity"])
+            else:
+                c["note"] = ("Read as flow because no entity appears once per "
+                             "period. Reply with a correction if that is wrong.")
+    apply_overrides(cols, treat_args)
+    return cols
 
 
 # ----------------------------------------------------------- dates and grain
@@ -235,6 +378,13 @@ def find_grain(dates):
 
 
 def period_label(day, grain):
+    """The period a date falls in, as text that sorts in time order:
+    '2025-11-03' (day), '2025-W45' (ISO week), '2025-11', '2025-Q4', '2025'."""
+    if grain == "day":
+        return day.isoformat()
+    if grain == "week":
+        year, week, _ = day.isocalendar()
+        return "%d-W%02d" % (year, week)
     if grain == "year":
         return str(day.year)
     if grain == "quarter":
@@ -243,7 +393,11 @@ def period_label(day, grain):
 
 
 def period_end(day, grain):
-    """The last calendar day of the month, quarter or year that holds day."""
+    """The last calendar day of the day, week, month, quarter or year that holds day."""
+    if grain == "day":
+        return day
+    if grain == "week":
+        return day + timedelta(days=7 - day.isoweekday())
     month = {"month": day.month, "quarter": (day.month - 1) // 3 * 3 + 3,
              "year": 12}[grain]
     return date(day.year, month, calendar.monthrange(day.year, month)[1])
@@ -259,7 +413,7 @@ def last_period_is_complete(last_day, data_grain, period_grain):
         return True
     end = period_end(last_day, period_grain)
     if data_grain == "day":
-        return (end - last_day).days <= DAILY_PERIOD_TOLERANCE_DAYS
+        return (end - last_day).days <= tolerance_days(period_grain)
     last_month = last_day.month
     if data_grain == "quarter":
         last_month = (last_month - 1) // 3 * 3 + 3
@@ -267,7 +421,11 @@ def last_period_is_complete(last_day, data_grain, period_grain):
 
 
 def period_start(day, grain):
-    """The first calendar day of the month, quarter or year that holds day."""
+    """The first calendar day of the day, week, month, quarter or year that holds day."""
+    if grain == "day":
+        return day
+    if grain == "week":
+        return day - timedelta(days=day.isoweekday() - 1)
     month = {"month": day.month, "quarter": (day.month - 1) // 3 * 3 + 1,
              "year": 1}[grain]
     return date(day.year, month, 1)
@@ -282,7 +440,7 @@ def first_period_is_complete(first_day, data_grain, period_grain):
         return True
     start = period_start(first_day, period_grain)
     if data_grain == "day":
-        return (first_day - start).days <= DAILY_PERIOD_TOLERANCE_DAYS
+        return (first_day - start).days <= tolerance_days(period_grain)
     first_month = first_day.month
     if data_grain == "quarter":
         first_month = (first_month - 1) // 3 * 3 + 1
@@ -360,24 +518,6 @@ def find_entity(columns, rows, period_per_row):
     return None
 
 
-def settle_unclear(columns, entity):
-    """Give each 'unclear' column the row-pattern reading, and say so."""
-    for entry in columns:
-        if entry["kind"] != "unclear":
-            continue
-        entry["decided_by"] = "row pattern (unclear)"
-        entry["unclear"] = True
-        if entity:
-            entry["kind"] = "point-in-time"
-            entry["note"] = ("Read as point-in-time because each %s appears once "
-                             "per period. Reply with a correction if that is wrong."
-                             % entity["column"])
-        else:
-            entry["kind"] = "flow"
-            entry["note"] = ("Read as flow because no entity appears once per "
-                             "period. Reply with a correction if that is wrong.")
-
-
 # ------------------------------------------------------------------ overrides
 def find_column_name(names, wanted):
     """The file's own spelling of a column name: an exact match first, then
@@ -407,6 +547,9 @@ def apply_overrides(columns, treat_args):
             raise ValueError('--treat names a column that is not in the file: "%s".'
                              % wanted)
         entry = columns[names.index(found)]
+        if entry["kind"] != kind:
+            # A plan column corrected to "flow" stays a plan: its kind is already flow.
+            entry["role"] = ROLE_OF_KIND[kind]
         entry.update(kind=kind, decided_by="override", unclear=False,
                      note="Set by your correction.")
 
@@ -420,7 +563,7 @@ def find_comparisons(columns, date_info):
                           "periods": "%s vs %s" % (date_info["latest_complete_period"],
                                                    date_info["prior_period"])})
     for entry in columns:
-        if entry["is_numeric"] and name_has_any(entry["name"], PLAN_WORDS):
+        if entry["role"] == "plan":
             available.append({"type": "plan or target", "column": entry["name"]})
     if available:
         return {"available": available, "summary": "available", "reason": None}
@@ -441,17 +584,13 @@ def build_profile(path, treat_args):
 
 def profile_rows(header, rows, treat_args):
     """The profile of a table that has already been read."""
-    columns = [read_column(name, [row[i] for row in rows])
-               for i, name in enumerate(header)]
-
+    columns = column_roles(header, rows, treat_args)
     date_info, period_per_row = describe_dates(columns, rows)
     entity = find_entity(columns, rows, period_per_row)
-    settle_unclear(columns, entity)
-    apply_overrides(columns, treat_args)
 
     return {
         "rows": len(rows),
-        "columns": [{"name": c["name"], "kind": c["kind"],
+        "columns": [{"name": c["name"], "kind": c["kind"], "role": c["role"],
                      "decided_by": c["decided_by"], "unclear": c["unclear"],
                      "note": c["note"]} for c in columns],
         "date": date_info,

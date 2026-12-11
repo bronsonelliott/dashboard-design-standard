@@ -42,7 +42,7 @@ Run:
 python3 scripts/profile_data.py data.csv
 ```
 
-Rely on its readings. It says which column is an identifier, a date, a rate, a point-in-time measure (a stock, like headcount) or a flow (like sales). Don't second-guess it, and don't ask the person about it. Where it says a column is unclear, read the profile's reading, state it on the page and invite a fix (see step 9).
+Rely on its readings. It says which column is an identifier, a date, a rate, a point-in-time measure (a stock, like headcount or units on hand) or a flow (like sales), and which is a plan or target. The layout and the math read columns the same way. Don't second-guess it, and don't ask the person about it. Where it says a column is unclear, read the profile's reading, state it on the page and invite a fix (see step 9).
 
 ## 5. Pick the type and write the brief
 
@@ -60,9 +60,12 @@ python3 scripts/suggest_layout.py data.csv --grain year --spec-out spec.json --l
 
 Pick the grain to match the kind of review: a yearly review uses `year`, a monthly close uses `month`, a quarterly review uses `quarter`. Add `--treat "COL=KIND"` if the person has corrected a column.
 
-- `spec.json` is the spec for step 7. `layout.json` lists the key figures (`kpis`) and the chart panels (`panels`, each with its figure and chart type).
+- `spec.json` is the spec for step 7. `layout.json` lists the key figures (`kpis`), the chart panels (`panels`, each with its figure and chart type) and `notes`.
 - Use both files unchanged. Change them only when the person explicitly asked for a different measure or breakdown. Then edit both files together, and tell the person what changed and why.
 - The layout gives at most four key figures and three panels, so the page fits one screen. `references/chart-guide.md` explains why each display fits its question; you don't pick displays yourself.
+- A financial statement (rows with Total lines, or a row-type column) gets single-row key figures and a statement table. Its rows are never added up.
+- If a panel has a `fallback`, the page draws it differently from what the picker chose. Write that sentence on the page (step 8).
+- If a note says something was left out, say so in the "About the data" card.
 
 ## 7. Compute every number
 
@@ -79,11 +82,11 @@ Rules for the spec (`suggest_layout.py` already follows them; keep them if you e
 - Never ask it to sum a rate, or a point-in-time measure across periods.
 - Choose the comparison the data holds: a plan column, or the prior period. If the data holds neither, the page says there is no valid comparison and why (rule MEA-01).
 - The headline period is the latest complete period. Don't use a partial period.
-- Every figure carries the same `grain`.
+- The key figures carry the same `grain`. A trend may use a finer one (day or week) when the file covers only a few weeks of daily data.
 
 ## 8. Build the page
 
-1. Copy `assets/dashboard-starter.html` and fill it as its top comment says. Use exactly the slots in `layout.json`: one `data-kpi` slot per key figure, and one `data-chart` slot per panel with the chart type the layout gives. Never draw a chart any other way.
+1. Copy `assets/dashboard-starter.html` and fill it as its top comment says. Use exactly the slots in `layout.json`: one `data-kpi` slot per key figure, and one `data-chart` slot per panel with the chart type the layout gives. The starter draws every chart type the layout uses (bars, lines, plan-vs-actual, variance bars, statement tables, dot plots, treemaps, stacked bars, small multiples, histograms, box plots, scatters). Never draw a chart any other way. Put a panel's `fallback` sentence in that panel's sub line.
 2. Put `figures.json` into the figures block exactly as `compute_figures.py` wrote it. The script already writes `<`, `>` and `&` in escaped form, so a data value that contains `</script>` can't break the page. Don't reformat or re-save the JSON by hand.
 3. Keep exactly three cards under the screen, in this order: The brief, How this applies the standard, About the data.
 4. In "About the data", state each measure's treatment as a statement. For example, "Amount: treated as a total". Then invite a plain correction.
