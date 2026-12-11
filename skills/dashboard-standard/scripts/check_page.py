@@ -19,8 +19,10 @@ if every check passes. The checks:
      a sample-data label is visible.
   7. Only with --layout layout.json (written by suggest_layout.py): the page
      uses exactly the layout's slots. Every KPI is a data-kpi="id" slot, every
-     panel is a data-chart="bars|line" data-figure="id" slot with the same chart
-     type, and no chart slot shows a figure the layout does not list.
+     panel is a data-chart="TYPE" data-figure="id" slot with the same chart
+     type, every chart type is one the starter page draws, no chart slot shows
+     a figure the layout does not list, and every panel's "fallback" sentence
+     (a chart drawn differently from the pick) is visible on the page.
 
 Standard library only.
 """
@@ -33,6 +35,11 @@ from pathlib import Path
 
 RULES_FILE = Path(__file__).resolve().parent.parent / "references" / "rules.md"
 CARD_HEADINGS = ["The brief", "How this applies the standard", "About the data"]
+
+# The chart types assets/dashboard-starter.html can draw.
+PAGE_CHARTS = {"bars", "line", "combo_bar_line", "deviation_bars", "statement_table",
+               "histogram", "box", "scatter", "dots", "treemap", "stacked_bars",
+               "small_multiples", "single_value"}
 
 RULE_ID_TEXT = r"\b[A-Z]{2,5}-\d{2}\b"  # MEA-01, TYPF-04
 RULE_ID = re.compile(RULE_ID_TEXT)
@@ -207,7 +214,7 @@ class SlotReader(HTMLParser):
             self.charts.append((attributes["data-chart"], attributes.get("data-figure", "")))
 
 
-def check_layout(html, layout, page_figures):
+def check_layout(html, layout, page_figures, text=""):
     """The page must hold exactly the slots the layout lists, and every figure
     the layout names must be in the page's figures."""
     reader = SlotReader()
@@ -235,6 +242,15 @@ def check_layout(html, layout, page_figures):
     for chart, figure_id in reader.charts:
         if figure_id not in wanted:
             problems.append('panel "%s" (%s) is not in the layout' % (figure_id, chart))
+        if chart not in PAGE_CHARTS:
+            problems.append('panel "%s" asks for a %s chart, which the page cannot draw'
+                            % (figure_id, chart))
+    flat_text = " ".join(text.split())
+    for panel in layout.get("panels", []):
+        note = panel.get("fallback")
+        if note and " ".join(note.split()) not in flat_text:
+            problems.append('panel "%s" is drawn differently from the pick, and the page '
+                            'does not say so: "%s"' % (panel["figure"], note))
     if problems:
         return False, "; ".join(problems)
     return True, "the page uses exactly the layout's slots"
@@ -272,7 +288,7 @@ def main(argv):
     ]
     if layout_path:
         layout = json.loads(Path(layout_path).read_text())
-        results.append(("layout", check_layout(html, layout, page_figures)))
+        results.append(("layout", check_layout(html, layout, page_figures, text)))
     for name, (passed, reason) in results:
         print("%s %s: %s" % ("PASS" if passed else "FAIL", name, reason))
     return 0 if all(passed for _, (passed, _) in results) else 1

@@ -13,15 +13,30 @@ HOW TO FILL THIS STARTER (for the AI building the page)
    and the three cards under the screen. Titles may state a finding, but any
    number in a title must appear in the figures block.
 3. Declare what each slot shows with data attributes (see the panels below):
-     data-kpi="figure_id"             a headline/ratio/count figure + comparison
+     data-kpi="figure_id"             a key figure (headline, ratio, count, row) + comparison
      data-spark="series_id"           (same element as data-kpi) adds a small line
-     data-chart="bars" data-figure="breakdown_id"   horizontal bars
-     data-chart="bars" data-figure="series_id"      vertical bars, one per period
-     data-chart="line" data-figure="series_id"      line over periods
+     data-chart="CHART" data-figure="figure_id"   one panel. CHART is one of:
+       bars             breakdown or rows: horizontal bars; series: vertical bars by period
+       line             series: a line over periods
+       combo_bar_line   series with a plan: actual bars, dashed plan line
+       deviation_bars   breakdown or rows with a plan: signed bars around zero
+       statement_table  rows: a statement table (actual, plan, variance)
+       dots             breakdown (a rate or ratio by category): a dot plot
+       treemap          breakdown: a treemap of shares
+       stacked_bars     crosstab: stacked horizontal bars with a legend
+       small_multiples  series_by: one small line per category, one shared scale
+       histogram        distribution: counts by value range
+       box              distribution by category: one box per category
+       scatter          pairs: one dot per row
+       single_value     any key figure: one big number in a panel
    When a layout.json exists (suggest_layout.py), use exactly its slots: one
    data-kpi per "kpis" id, one data-chart/data-figure per "panels" entry with
    its chart type. Add or remove slot elements to match; never draw a chart
    any other way. check_page.py --layout checks it.
+   If a panel in layout.json has a "fallback", write that sentence in the
+   panel's sub line, so the reader knows the chart differs from the pick.
+   Put each of the layout's "notes" that says something was left out in the
+   "About the data" card.
 4. Delete the sample-data label if the data is real; keep it if it is invented.
 5. Colors: only change the three --series-N values, and only for brand colors
    the person gave you that pass the standard's contrast rules.
@@ -69,6 +84,18 @@ h1, h2 { margin: 0; }
 svg { display: block; width: 100%; height: auto; }
 svg text { font-family: inherit; font-size: 12px; fill: var(--ink); }
 svg .tick { fill: var(--muted); }
+.statement { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.statement th { text-align: left; font-weight: 650; color: var(--secondary); border-bottom: 1px solid var(--axis); padding: .15rem .3rem; background: var(--surface); }
+.statement td { padding: .12rem .3rem; border-bottom: 1px solid var(--grid); }
+.statement td.num, .statement th.num { text-align: right; }
+.statement tr.total td { font-weight: 700; }
+.legend { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .8rem; margin: 0 0 .3rem; }
+.legend span::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .3em; vertical-align: -.05em; background: var(--swatch); }
+.multiples { display: grid; grid-template-columns: repeat(2, 1fr); gap: .3rem .8rem; }
+.multiples figure { margin: 0; }
+.multiples figcaption { font-size: .8rem; display: flex; justify-content: space-between; gap: .4rem; }
+.single { font-size: 2.2rem; font-weight: 700; margin: .4rem 0 .2rem; }
+.chart-note { font-size: .78rem; color: var(--secondary); margin: .2rem 0 0; }
 
 .foot { border-top: 1px solid var(--grid); padding-top: .4rem; font-size: .8rem; color: var(--secondary); }
 
@@ -174,13 +201,19 @@ function sparkline(values, { width = 90, height = 18, alert = false, title = "" 
     + `<polyline points="${points}" fill="none" stroke="var(--series-1)" stroke-width="1.2"/>${dot}</svg>`;
 }
 
+/** Room for the longest row label (about 6.6 units a character at 12px), within limits. */
+function labelRoom(names, { least = 60, most = 200 } = {}) {
+  const longest = Math.max(0, ...names.map((n) => String(n).length));
+  return Math.min(most, Math.max(least, Math.round(longest * 6.6) + 10));
+}
+
 /**
  * Horizontal bars from a breakdown figure's rows ({name, value, display}).
  * Bars start at zero; if any value is negative, all bars share one zero line.
  * The label printed after each bar is the figure's own display string.
  */
 function barChart(rows, { title = "" } = {}) {
-  const rowHeight = 26, labelWidth = 110, plotWidth = 200, valueRoom = 90;
+  const rowHeight = 26, labelWidth = labelRoom(rows.map((r) => r.name)), plotWidth = 200, valueRoom = 90;
   const low = Math.min(0, ...rows.map((r) => r.value));
   const high = Math.max(0, ...rows.map((r) => r.value));
   const span = high - low || 1;
@@ -248,6 +281,201 @@ function lineChart(points, { title = "" } = {}) {
     + `<polyline points="${path}" fill="none" stroke="var(--series-1)" stroke-width="2"/>${ends}</svg>`;
 }
 
+/** Signed bars around one zero line: each row's variance against its plan. Rows without a plan are skipped. */
+function deviationChart(rows, { title = "", plan = "plan", sort = false } = {}) {
+  const usable = rows.filter((r) => r.variance !== null && r.variance !== undefined);
+  if (sort) usable.sort((a, b) => b.variance - a.variance); // categories: biggest over plan first; statements keep their line order
+  const rowHeight = 24, labelWidth = labelRoom(usable.map((r) => r.name)), plotWidth = 200, room = 70;
+  const most = Math.max(...usable.map((r) => Math.abs(r.variance)), 1);
+  const zero = labelWidth + room + plotWidth / 2;
+  const scale = (plotWidth / 2) / most;
+  const parts = usable.map((r, i) => {
+    const y = i * rowHeight + 18;
+    const width = Math.abs(r.variance) * scale;
+    const left = r.variance < 0 ? zero - width : zero;
+    const color = r.variance < 0 ? "#913E2D" : "#21605E";
+    const labelX = r.variance < 0 ? left - 4 : left + width + 4;
+    return `<text x="${labelWidth - 6}" y="${y + 12}" text-anchor="end">${esc(r.name)}</text>`
+      + `<rect x="${left}" y="${y}" width="${width}" height="15" fill="${color}"/>`
+      + `<text x="${labelX}" y="${y + 12}" text-anchor="${r.variance < 0 ? "end" : "start"}">${esc(r.variance_display)}</text>`;
+  }).join("");
+  const height = usable.length * rowHeight + 24;
+  return `<svg viewBox="0 0 ${labelWidth + plotWidth + room * 2} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<text class="tick" x="${zero}" y="11" text-anchor="middle">= ${esc(plan)}</text>`
+    + `<line x1="${zero}" y1="14" x2="${zero}" y2="${height}" stroke="var(--ink)"/>${parts}</svg>`;
+}
+
+/** Actual bars by period with the plan as a dashed line on the same scale (series figure with a plan). */
+function comboChart(points, { title = "" } = {}) {
+  const slot = Math.max(16, Math.min(60, 440 / points.length)), plotHeight = 150, top = 22, bottom = 26;
+  const values = points.flatMap((p) => [p.value, p.plan]).filter((v) => v !== null && v !== undefined);
+  const low = Math.min(0, ...values), high = Math.max(0, ...values), span = high - low || 1;
+  const y = (v) => top + (1 - (v - low) / span) * plotHeight;
+  const width = points.length * slot;
+  const bars = points.map((p, i) => `<rect x="${i * slot + slot * 0.2}" y="${Math.min(y(0), y(p.value))}" width="${slot * 0.6}" height="${Math.abs(y(p.value) - y(0))}" fill="var(--series-1)"/>`).join("");
+  const plan = points.map((p, i) => `${(i * slot + slot / 2).toFixed(1)},${y(p.plan).toFixed(1)}`).join(" ");
+  const last = points.length - 1;
+  const ends = [0, last].map((i, n) => {
+    const p = points[i], x = i * slot + slot / 2, anchor = n === 0 && last > 0 ? "start" : "end";
+    return `<text x="${x}" y="${y(Math.max(p.value, p.plan)) - 6}" text-anchor="${anchor}">${esc(p.display)}</text>`
+      + `<text class="tick" x="${x}" y="${top + plotHeight + 18}" text-anchor="${anchor}">${esc(p.period_display)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${width} ${top + plotHeight + bottom}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `${bars}<polyline points="${plan}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>`
+    + `<line x1="0" y1="${y(0)}" x2="${width}" y2="${y(0)}" stroke="var(--ink)"/>${ends}</svg>`
+    + `<p class="legend"><span style="--swatch: var(--series-1)">Actual</span><span style="--swatch: var(--ink)">Plan (dashed line)</span></p>`;
+}
+
+/** A statement table from a rows figure: label, actual, and plan with variance when the figure has a plan. Total lines are bold. */
+function statementTable(f) {
+  const hasPlan = f.rows.some((r) => r.plan !== undefined);
+  const head = `<tr><th>${esc(f.by)}</th><th class="num">${esc(f.measure)}</th>`
+    + (hasPlan ? `<th class="num">${esc(f.plan)}</th><th class="num">Variance</th>` : "") + "</tr>";
+  const body = f.rows.map((r) => `<tr class="${r.total_line ? "total" : ""}"><td>${esc(r.name)}</td><td class="num">${esc(r.display)}</td>`
+    + (hasPlan ? `<td class="num">${esc(r.plan_display)}</td><td class="num">${esc(r.variance_display)}</td>` : "") + "</tr>").join("");
+  return `<table class="statement"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+
+/** Counts by value range (distribution figure without "by"). */
+function histogramChart(f, { title = "" } = {}) {
+  const bins = f.bins, slot = 34, plotHeight = 140, top = 20, bottom = 30;
+  const most = Math.max(...bins.map((b) => b.count), 1);
+  const y = (v) => top + (1 - v / most) * plotHeight;
+  const width = bins.length * slot;
+  const bars = bins.map((b, i) => `<rect x="${i * slot + 1}" y="${y(b.count)}" width="${slot - 2}" height="${top + plotHeight - y(b.count)}" fill="var(--series-1)"/>`
+    + `<text x="${i * slot + slot / 2}" y="${y(b.count) - 4}" text-anchor="middle">${esc(b.count_display)}</text>`).join("");
+  const axis = `<text class="tick" x="0" y="${top + plotHeight + 16}">${esc(bins[0].from.display)}</text>`
+    + `<text class="tick" x="${width}" y="${top + plotHeight + 16}" text-anchor="end">${esc(bins[bins.length - 1].to.display)}</text>`;
+  return `<svg viewBox="0 0 ${width} ${top + plotHeight + bottom}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `${bars}<line x1="0" y1="${top + plotHeight}" x2="${width}" y2="${top + plotHeight}" stroke="var(--ink)"/>${axis}</svg>`
+    + `<p class="chart-note">Median ${esc(f.summary.median.display)} · ${esc(f.summary.count_display)} rows</p>`;
+}
+
+/** One box per category (distribution figure with "by"): min-max whisker, middle half as a box, median line. */
+function boxChart(f, { title = "" } = {}) {
+  const groups = f.groups, rowHeight = 26, labelWidth = labelRoom(f.groups.map((g) => g.name)), plotWidth = 220, room = 70;
+  const low = Math.min(...groups.map((g) => g.min.value)), high = Math.max(...groups.map((g) => g.max.value));
+  const x = (v) => labelWidth + ((v - low) / ((high - low) || 1)) * plotWidth;
+  const parts = groups.map((g, i) => {
+    const y = i * rowHeight + 6, mid = y + 8;
+    return `<text x="${labelWidth - 6}" y="${mid + 4}" text-anchor="end">${esc(g.name)}</text>`
+      + `<line x1="${x(g.min.value)}" y1="${mid}" x2="${x(g.max.value)}" y2="${mid}" stroke="var(--axis)"/>`
+      + `<rect x="${x(g.q1.value)}" y="${y}" width="${Math.max(1, x(g.q3.value) - x(g.q1.value))}" height="16" fill="var(--surface)" stroke="var(--series-1)"/>`
+      + `<line x1="${x(g.median.value)}" y1="${y}" x2="${x(g.median.value)}" y2="${y + 16}" stroke="var(--ink)" stroke-width="2"/>`
+      + `<text x="${labelWidth + plotWidth + 6}" y="${mid + 4}">${esc(g.median.display)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${labelWidth + plotWidth + room} ${groups.length * rowHeight + 10}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${parts}</svg>`
+    + `<p class="chart-note">Box: middle half of rows. Line: median (value at right). Whisker: lowest to highest.</p>`;
+}
+
+/** One dot per row (pairs figure). Axes are labeled with their lowest and highest value. */
+function scatterChart(f, { title = "" } = {}) {
+  const width = 420, height = 240, left = 14, right = 14, top = 14, bottom = 44;
+  const sx = (v) => left + ((v - f.x.min.value) / ((f.x.max.value - f.x.min.value) || 1)) * (width - left - right);
+  const sy = (v) => top + (1 - (v - f.y.min.value) / ((f.y.max.value - f.y.min.value) || 1)) * (height - top - bottom);
+  const dots = f.points.map(([a, b]) => `<circle cx="${sx(a).toFixed(1)}" cy="${sy(b).toFixed(1)}" r="2.5" fill="var(--series-1)" fill-opacity="0.45"/>`).join("");
+  const base = height - bottom;
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<line x1="${left}" y1="${base}" x2="${width - right}" y2="${base}" stroke="var(--axis)"/><line x1="${left}" y1="${top}" x2="${left}" y2="${base}" stroke="var(--axis)"/>${dots}`
+    + `<text class="tick" x="${left}" y="${base + 14}">${esc(f.x.min.display)}</text><text class="tick" x="${width - right}" y="${base + 14}" text-anchor="end">${esc(f.x.max.display)}</text>`
+    + `<text x="${width / 2}" y="${base + 30}" text-anchor="middle">${esc(f.x.measure)} →</text>`
+    + `<text class="tick" x="${left + 4}" y="${top + 10}">${esc(f.y.measure)} ↑ up to ${esc(f.y.max.display)}</text></svg>`
+    + `<p class="chart-note">Correlation ${esc(f.correlation.display)} over ${esc(f.count_display)} rows · ${esc(f.shown_display)} shown</p>`;
+}
+
+/** A dot per category on a shared scale (breakdown of a rate or ratio). The scale need not start at zero. */
+function dotChart(rows, { title = "" } = {}) {
+  const rowHeight = 24, labelWidth = labelRoom(rows.map((r) => r.name)), plotWidth = 200, room = 70;
+  const values = rows.map((r) => r.value);
+  const low = Math.min(...values), high = Math.max(...values), pad = (high - low) * 0.1 || Math.abs(high) * 0.1 || 1;
+  const x = (v) => labelWidth + ((v - (low - pad)) / ((high - low) + 2 * pad)) * plotWidth;
+  const parts = rows.map((r, i) => {
+    const y = i * rowHeight + 12;
+    return `<line x1="${labelWidth}" y1="${y}" x2="${labelWidth + plotWidth}" y2="${y}" stroke="var(--grid)"/>`
+      + `<text x="${labelWidth - 6}" y="${y + 4}" text-anchor="end">${esc(r.name)}</text>`
+      + `<circle cx="${x(r.value)}" cy="${y}" r="5" fill="var(--series-1)"/>`
+      + `<text x="${labelWidth + plotWidth + 6}" y="${y + 4}">${esc(r.display)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${labelWidth + plotWidth + room} ${rows.length * rowHeight + 4}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${parts}</svg>`;
+}
+
+/** Squarified treemap of a breakdown's positive rows; each box names its part and share. */
+function treemapChart(rows, { title = "" } = {}) {
+  const width = 420, height = 260;
+  const items = rows.filter((r) => r.value > 0);
+  const total = items.reduce((a, r) => a + r.value, 0) || 1;
+  const boxes = [];
+  let box = { x: 0, y: 0, w: width, h: height }, rest = items.map((r) => ({ r, area: (r.value / total) * width * height }));
+  const worst = (row, side) => { const s = row.reduce((a, i) => a + i.area, 0); return Math.max(...row.map((i) => Math.max((side * side * i.area) / (s * s), (s * s) / (side * side * i.area)))); };
+  while (rest.length) {
+    const side = Math.min(box.w, box.h);
+    let row = [rest[0]], i = 1;
+    while (i < rest.length && worst(row.concat(rest[i]), side) <= worst(row, side)) { row.push(rest[i]); i++; }
+    rest = rest.slice(i);
+    const sum = row.reduce((a, it) => a + it.area, 0), across = box.w >= box.h, thick = sum / side;
+    let offset = 0;
+    row.forEach((it) => {
+      const length = it.area / thick;
+      boxes.push(across ? { ...it, x: box.x, y: box.y + offset, w: thick, h: length } : { ...it, x: box.x + offset, y: box.y, w: length, h: thick });
+      offset += length;
+    });
+    box = across ? { x: box.x + thick, y: box.y, w: box.w - thick, h: box.h } : { x: box.x, y: box.y + thick, w: box.w, h: box.h - thick };
+  }
+  const shapes = boxes.map((b) => {
+    const label = b.w > 60 && b.h > 30 ? `<text x="${b.x + 4}" y="${b.y + 14}" fill="#FFFFFF">${esc(b.r.name)}</text><text x="${b.x + 4}" y="${b.y + 28}" fill="#FFFFFF">${esc(b.r.share_display || b.r.display)}</text>` : "";
+    return `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="var(--series-1)" stroke="#FFFFFF" stroke-width="2"/>${label}`;
+  }).join("");
+  const ranked = items.map((r) => `${esc(r.name)} ${esc(r.display)}`).join(" · ");
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${shapes}</svg><p class="chart-note">In rank order: ${ranked}</p>`;
+}
+
+const STACK_COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--axis)"];
+
+/** Stacked horizontal bars (crosstab figure), parts in one stable order on a common zero, with a legend. */
+function stackedChart(f, { title = "" } = {}) {
+  const rowHeight = 26, labelWidth = labelRoom(f.rows.map((r) => r.name)), plotWidth = 220, room = 70;
+  const most = Math.max(...f.rows.map((r) => r.value), 1);
+  const parts = f.rows.map((r, i) => {
+    const y = i * rowHeight + 4;
+    let x = labelWidth;
+    const segments = r.parts.map((p, k) => {
+      const w = Math.max(0, p.value) / most * plotWidth;
+      const rect = `<rect x="${x}" y="${y}" width="${w}" height="16" fill="${STACK_COLORS[k % STACK_COLORS.length]}"><title>${esc(p.name)} ${esc(p.display)}</title></rect>`;
+      x += w;
+      return rect;
+    }).join("");
+    return `<text x="${labelWidth - 6}" y="${y + 13}" text-anchor="end">${esc(r.name)}</text>${segments}<text x="${x + 4}" y="${y + 13}">${esc(r.display)}</text>`;
+  }).join("");
+  const legend = f.stacks.map((name, k) => `<span style="--swatch: ${STACK_COLORS[k % STACK_COLORS.length]}">${esc(name)}</span>`).join("");
+  return `<p class="legend">${legend}</p><svg viewBox="0 0 ${labelWidth + plotWidth + room} ${f.rows.length * rowHeight + 8}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>`
+    + `<line x1="${labelWidth}" y1="0" x2="${labelWidth}" y2="${f.rows.length * rowHeight + 8}" stroke="var(--ink)"/>${parts}</svg>`;
+}
+
+/** One small line per category (series_by figure), all on one shared scale, latest value beside each name. */
+function smallMultiples(f, { title = "" } = {}) {
+  const all = f.series.flatMap((s) => s.points.map((p) => p.value)).filter((v) => v !== null);
+  const low = Math.min(0, ...all), high = Math.max(...all), span = high - low || 1;
+  const width = 180, height = 72;
+  const cells = f.series.map((s) => {
+    const steps = Math.max(s.points.length - 1, 1);
+    const path = s.points.map((p, i) => `${(2 + i * (width - 4) / steps).toFixed(1)},${(height - 2 - ((p.value - low) / span) * (height - 4)).toFixed(1)}`).join(" ");
+    const last = s.points[s.points.length - 1];
+    return `<figure><figcaption><span>${esc(s.name)}</span><span>${esc(last.display)}</span></figcaption>`
+      + `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(s.name)}"><title>${esc(s.name)}</title>`
+      + `<line x1="0" y1="${height - 1}" x2="${width}" y2="${height - 1}" stroke="var(--grid)"/><polyline points="${path}" fill="none" stroke="var(--series-1)" stroke-width="2"/></svg></figure>`;
+  }).join("");
+  const first = f.series[0].points[0], end = f.series[0].points[f.series[0].points.length - 1];
+  return `<div class="multiples" role="group" aria-label="${esc(title)}">${cells}</div>`
+    + `<p class="chart-note">${esc(first.period_display)} to ${esc(end.period_display)}, one shared scale from ${low === 0 ? "zero" : "the lowest value"}.</p>`;
+}
+
+/** One key figure as a big number in a panel. */
+function singleValue(f) {
+  const c = f.comparison || {};
+  const compare = c.status === "available" ? `${esc(c.label)} ${esc(c.display)}` : esc(c.reason || "");
+  return `<p class="single">${esc(f.display)}</p><p class="chart-note">${compare}</p>`;
+}
+
 // --- Fill every slot from the figures block ---
 const figures = JSON.parse(document.getElementById("figures").textContent).figures || {};
 
@@ -263,20 +491,37 @@ document.querySelectorAll("[data-kpi]").forEach((slot) => {
     ? `${esc(c.label)} ${esc(c.display)} (${esc(c.change_pct_display || c.change_display)})`
     : esc(c.reason || "No valid comparison.");
   const series = slot.dataset.spark && figures[slot.dataset.spark];
-  const spark = series ? sparkline(series.points.map((p) => p.value), { title: `${f.measure || f.id} by period` }) : "";
-  slot.innerHTML = `<h2>${esc(f.measure || f.id)}, ${esc(f.scope || "")}</h2>`
+  const name = f.label || f.measure || f.id;
+  const spark = series ? sparkline(series.points.map((p) => p.value), { title: `${name} by period` }) : "";
+  slot.innerHTML = `<h2>${esc(name)}, ${esc(f.scope || "")}</h2>`
     + `<p class="value">${esc(f.display)}</p><p class="compare">${compare}</p>${spark}`;
 });
+
+// One drawing function per chart type in layout.json. "bars" draws a breakdown
+// (or rows) as horizontal bars and a series as vertical bars by period.
+const DRAW = {
+  bars: (f, t) => (f.points ? columnChart(f.points, { title: t }) : barChart(f.rows, { title: t })),
+  line: (f, t) => lineChart(f.points, { title: t }),
+  combo_bar_line: (f, t) => comboChart(f.points, { title: t }),
+  deviation_bars: (f, t) => deviationChart(f.rows, { title: t, plan: f.plan, sort: f.op === "breakdown" }),
+  statement_table: (f) => statementTable(f),
+  dots: (f, t) => dotChart(f.rows, { title: t }),
+  treemap: (f, t) => treemapChart(f.rows, { title: t }),
+  stacked_bars: (f, t) => stackedChart(f, { title: t }),
+  small_multiples: (f, t) => smallMultiples(f, { title: t }),
+  histogram: (f, t) => histogramChart(f, { title: t }),
+  box: (f, t) => boxChart(f, { title: t }),
+  scatter: (f, t) => scatterChart(f, { title: t }),
+  single_value: (f) => singleValue(f),
+};
 
 document.querySelectorAll("[data-chart]").forEach((slot) => {
   const f = figures[slot.dataset.figure];
   if (!f) { slot.innerHTML = missing(slot.dataset.figure); return; }
   const heading = slot.closest("section") && slot.closest("section").querySelector("h2");
   const title = heading ? heading.textContent : f.id;
-  // "bars" draws a breakdown as horizontal rows and a series as vertical bars by period.
-  if (slot.dataset.chart === "bars" && f.points) slot.innerHTML = columnChart(f.points, { title });
-  else if (slot.dataset.chart === "bars") slot.innerHTML = barChart(f.rows, { title });
-  if (slot.dataset.chart === "line") slot.innerHTML = lineChart(f.points, { title });
+  const draw = DRAW[slot.dataset.chart];
+  slot.innerHTML = draw ? draw(f, title) : `<p class="missing">This page cannot draw a ${esc(slot.dataset.chart)} chart.</p>`;
 });
 </script>
 </body>
