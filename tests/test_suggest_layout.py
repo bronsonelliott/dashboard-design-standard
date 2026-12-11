@@ -157,17 +157,26 @@ class OtherShapesTests(unittest.TestCase):
                             "--treat", "Profit=rate")
         self.assertNotIn("margin", layout["kpis"])  # profit is no longer a flow
 
-    def test_a_name_column_is_never_a_breakdown(self):
-        # The picker never splits by a column with "name" in it (a contact or
-        # product name is usually one value per row). Customer Segment is used.
+    def test_a_repeating_name_column_is_a_breakdown(self):
+        # "Product Name" repeats across rows, so it is a category and a good split.
         with tempfile.TemporaryDirectory() as folder:
             path = write_csv(folder, "Product Name,Customer Segment,Order Type,Sales\n"
                                      "Alpha,SMB,Online,10\nBeta,Enterprise,Phone,20\n"
                                      "Alpha,Enterprise,Online,30\nBeta,SMB,Phone,40\n")
             _, layout = suggest(path)
         figures = [p["figure"] for p in layout["panels"]]
-        self.assertIn("by_customer_segment", figures)
-        self.assertNotIn("by_product_name", figures)
+        self.assertIn("by_product_name", figures)
+
+    def test_a_name_unique_to_each_row_or_a_contact_is_never_a_breakdown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_csv(folder, "Customer Name,Contact Name,Region,Sales\n"
+                                     "Ann Lee,Bo,East,10\nCal Ray,Bo,West,20\n"
+                                     "Dee Fox,Al,East,30\nEd Moss,Al,West,40\n")
+            _, layout = suggest(path)
+        figures = [p["figure"] for p in layout["panels"]]
+        self.assertIn("by_region", figures)
+        self.assertFalse([f for f in figures if "customer_name" in f or "contact_name" in f],
+                         figures)
 
 
 class StatementTests(unittest.TestCase):

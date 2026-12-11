@@ -245,9 +245,13 @@ def pick(header, rows, treat_args=()):
     rates = by_role("rate")
     plans = by_role("plan")
     actuals = by_role("actual")
+    # Guard added on top of the name rules: "name" alone does not rule a column
+    # out. A category repeats across rows by definition, so "Product Name" with
+    # a few values is a real breakdown; a name unique to each row is a label,
+    # never a category. Contact, email and the other words still rule it out.
     cats = [c for c in cols if c["role"] == "category"
             and DISTINCT_LOW <= c["distinct"] <= DISTINCT_HIGH
-            and not has(c["name"], NEVER_DIMENSION)]
+            and not has(c["name"], NEVER_DIMENSION - {"name"})]
     cats = sorted(cats, key=dimension_rank)
     idents = by_role("identifier")
     labels = by_role("label")
